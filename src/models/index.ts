@@ -297,6 +297,25 @@ export const MessageSchema = new Schema(
 export const Message = getOrCreateModel("Message", MessageSchema);
 
 // ------------------------------------------------------------------------------
+// 9. Seller Custom API Keys
+// ------------------------------------------------------------------------------
+export const SellerApiKeySchema = new Schema(
+  {
+    id: { type: Number, unique: true, index: true },
+    sellerId: { type: Number, required: true, index: true },
+    name: { type: String, required: true },
+    keyPrefix: { type: String, required: true },
+    keyHash: { type: String, required: true, unique: true, index: true },
+    scopes: { type: [String], default: ["products:read", "products:write"] },
+    lastUsedAt: { type: Date, default: null },
+    isActive: { type: Boolean, default: true, index: true },
+  },
+  { collection: "seller_api_keys", timestamps: true, strict: false }
+);
+SellerApiKeySchema.index({ sellerId: 1, isActive: 1 });
+export const SellerApiKey = getOrCreateModel("SellerApiKey", SellerApiKeySchema);
+
+// ------------------------------------------------------------------------------
 // 7. Generic Dynamic Collection Handler for All 51 Tables
 // ------------------------------------------------------------------------------
 export function getDynamicCollection(collectionName: string): Model<any> {

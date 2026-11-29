@@ -17,6 +17,12 @@ const MODEL_TO_COLLECTION: Record<string, string> = {
   user: "users",
   sellers: "sellers",
   seller: "sellers",
+  sellerapikeys: "seller_api_keys",
+  sellerapikey: "seller_api_keys",
+  seller_api_keys: "seller_api_keys",
+  sellerchannels: "seller_channels",
+  sellerchannel: "seller_channels",
+  seller_channels: "seller_channels",
   storesyncs: "store_syncs",
   storesync: "store_syncs",
   store_syncs: "store_syncs",
@@ -803,7 +809,7 @@ function normalizePrismaConnectRelations(data: Record<string, any>) {
  * Atomic Auto-Increment Sequence Generator using MongoDB findOneAndUpdate
  * Guarantees zero race conditions / duplicate ID collisions across clustered PM2 workers.
  */
-async function getNextAtomicSequence(db: any, colName: string, step = 1): Promise<number> {
+export async function getNextAtomicSequence(db: any, colName: string, step = 1): Promise<number> {
   const countersCol = db.collection("__system_counters");
 
   const res = await countersCol.findOneAndUpdate(
