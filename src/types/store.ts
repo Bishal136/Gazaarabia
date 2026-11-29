@@ -1,6 +1,13 @@
 // types/store.ts
 
-export type StoreType = 'shopify' | 'woocommerce'
+export type ExternalSourceType =
+  | 'shopify'
+  | 'woocommerce'
+  | 'wix'
+  | 'ebay_uk'
+  | 'custom_api'
+
+export type StoreType = ExternalSourceType
 
 export interface ShopifyCredentials {
   domain: string
@@ -16,7 +23,7 @@ export interface WooCredentials {
 export interface NormalizedProduct {
   externalProductId: string
   externalVariantId: string
-  externalSource:    StoreType
+  externalSource:    ExternalSourceType
   title:             string
   description:       string | null
   sellingPrice:      number
