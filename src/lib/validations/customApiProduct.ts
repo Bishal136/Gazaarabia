@@ -318,6 +318,16 @@ export const customApiProductSchema = z
     }
   });
 
+export const customApiBatchEnvelopeSchema = z.object({
+  products: z
+    .array(z.unknown(), { error: "products must be an array" })
+    .min(1, "products array must contain at least 1 product")
+    .max(
+      MAX_BATCH_PRODUCTS,
+      `Batch size cannot exceed ${MAX_BATCH_PRODUCTS} products`
+    ),
+});
+
 export const customApiBatchSchema = z.object({
   products: z
     .array(customApiProductSchema, { error: "products must be an array" })
@@ -435,6 +445,20 @@ export interface ValidationFieldError {
   message: string;
 }
 
+export type CustomApiBatchEntry =
+  | {
+      index: number;
+      success: true;
+      data: CustomApiProductInput;
+    }
+  | {
+      index: number;
+      success: false;
+      externalProductId: string | null;
+      error: string;
+      errors: ValidationFieldError[];
+    };
+
 function formatZodIssues(issues: z.core.$ZodIssue[]): ValidationFieldError[] {
   return issues.map((issue) => ({
     path: issue.path.length > 0 ? issue.path.map(String).join(".") : "body",
@@ -450,10 +474,52 @@ function buildValidationMessage(errors: ValidationFieldError[]): string {
     : first.message;
 }
 
+function extractRawExternalProductId(rawItem: unknown): string | null {
+  if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+    return null;
+  }
+  const rawId = (rawItem as Record<string, unknown>).externalProductId;
+  if (typeof rawId === "string" && rawId.trim().length > 0) {
+    return rawId.trim().slice(0, 128);
+  }
+  return null;
+}
+
+export function parseCustomApiProduct(
+  body: unknown
+):
+  | { success: true; data: CustomApiProductInput }
+  | { success: false; message: string; errors: ValidationFieldError[] } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    const errors = [{ path: "body", message: "Product item must be a JSON object" }];
+    return { success: false, message: errors[0].message, errors };
+  }
+
+  const parsed = customApiProductSchema.safeParse(body);
+  if (!parsed.success) {
+    const errors = formatZodIssues(parsed.error.issues);
+    return {
+      success: false,
+      message: buildValidationMessage(errors),
+      errors,
+    };
+  }
+
+  return {
+    success: true,
+    data: parsed.data,
+  };
+}
+
 export function parseCustomApiBatchOrSingle(
   body: unknown
 ):
-  | { success: true; items: CustomApiProductInput[]; isBatch: boolean }
+  | {
+      success: true;
+      items: CustomApiProductInput[];
+      isBatch: boolean;
+      entries: CustomApiBatchEntry[];
+    }
   | { success: false; message: string; errors: ValidationFieldError[] } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     const errors = [{ path: "body", message: "Request body must be a JSON object" }];
@@ -463,19 +529,44 @@ export function parseCustomApiBatchOrSingle(
   const isBatchRequest = "products" in body;
 
   if (isBatchRequest) {
-    const parsed = customApiBatchSchema.safeParse(body);
-    if (!parsed.success) {
-      const errors = formatZodIssues(parsed.error.issues);
+    const envelope = customApiBatchEnvelopeSchema.safeParse(body);
+    if (!envelope.success) {
+      const errors = formatZodIssues(envelope.error.issues);
       return {
         success: false,
         message: buildValidationMessage(errors),
         errors,
       };
     }
+
+    const items: CustomApiProductInput[] = [];
+    const entries: CustomApiBatchEntry[] = [];
+
+    envelope.data.products.forEach((rawItem, index) => {
+      const parsedItem = parseCustomApiProduct(rawItem);
+      if (parsedItem.success) {
+        items.push(parsedItem.data);
+        entries.push({
+          index,
+          success: true,
+          data: parsedItem.data,
+        });
+      } else {
+        entries.push({
+          index,
+          success: false,
+          externalProductId: extractRawExternalProductId(rawItem),
+          error: parsedItem.message,
+          errors: parsedItem.errors,
+        });
+      }
+    });
+
     return {
       success: true,
-      items: parsed.data.products,
+      items,
       isBatch: true,
+      entries,
     };
   }
 
@@ -493,6 +584,7 @@ export function parseCustomApiBatchOrSingle(
     success: true,
     items: [parsed.data],
     isBatch: false,
+    entries: [{ index: 0, success: true, data: parsed.data }],
   };
 }
 

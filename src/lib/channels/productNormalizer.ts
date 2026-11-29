@@ -533,7 +533,9 @@ export async function upsertExternalProduct(
     if (payload.barcode !== undefined) updateFields.barcode = payload.barcode;
 
     await db.collection("products").updateOne(
-      { id: productId },
+      existingProduct._id !== undefined
+        ? { _id: existingProduct._id, sellerId: seller.id }
+        : { id: productId, sellerId: seller.id },
       { $set: updateFields }
     );
   }
@@ -653,7 +655,9 @@ export async function upsertExternalProduct(
         seenVariantIds.add(variantId);
 
         await db.collection("productvariant").updateOne(
-          { id: variantId },
+          matched._id !== undefined
+            ? { _id: matched._id, productId }
+            : { id: variantId, productId },
           {
             $set: {
               sku: skuVal || matched.sku || "",
@@ -763,7 +767,12 @@ export async function upsertExternalProduct(
 
   await db
     .collection("products")
-    .updateOne({ id: productId }, { $set: { baseQty: computedBaseQty, updatedAt: now } });
+    .updateOne(
+      existingProduct?._id !== undefined
+        ? { _id: existingProduct._id, sellerId: seller.id }
+        : { id: productId, sellerId: seller.id },
+      { $set: { baseQty: computedBaseQty, updatedAt: now } }
+    );
 
   invalidateCachesForSlug(slug);
 
@@ -859,7 +868,12 @@ export async function patchExternalProduct(
 
       await db
         .collection("productvariant")
-        .updateOne({ id: target.id, productId: product.id }, { $set: variantUpdates });
+        .updateOne(
+          target._id !== undefined
+            ? { _id: target._id, productId: product.id }
+            : { id: target.id, productId: product.id },
+          { $set: variantUpdates }
+        );
     }
 
     const refreshedVariants = await db
@@ -880,7 +894,12 @@ export async function patchExternalProduct(
 
   await db
     .collection("products")
-    .updateOne({ id: product.id }, { $set: productUpdates });
+    .updateOne(
+      product._id !== undefined
+        ? { _id: product._id, sellerId: seller.id }
+        : { id: product.id, sellerId: seller.id },
+      { $set: productUpdates }
+    );
 
   invalidateCachesForSlug(product.slug);
 
@@ -915,7 +934,9 @@ export async function archiveExternalProduct(
   const now = new Date();
   await Promise.all([
     db.collection("products").updateOne(
-      { id: product.id },
+      product._id !== undefined
+        ? { _id: product._id, sellerId: seller.id }
+        : { id: product.id, sellerId: seller.id },
       { $set: { isDeleted: true, active: false, updatedAt: now } }
     ),
     db.collection("productvariant").updateMany(
