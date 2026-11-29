@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -1420,18 +1421,20 @@ export default function ProductListPage() {
       </div>
 
       {/* 3-Channel Import & Sync Modal */}
-      {showImportModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4"
-          onClick={() => setShowImportModal(false)}
-        >
+      {showImportModal &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="import-sync-modal-title"
-            className="bg-white rounded-3xl border border-gray-100 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-fadeIn"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4"
+            onClick={() => setShowImportModal(false)}
           >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="import-sync-modal-title"
+              className="bg-white rounded-3xl border border-gray-100 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-fadeIn"
+              onClick={(e) => e.stopPropagation()}
+            >
             {/* Modal Header */}
             <div className="flex items-center justify-between px-5 sm:px-6 py-4 sm:py-5 border-b border-gray-100 bg-gray-50/80 shrink-0">
               <div className="flex items-center gap-3">
@@ -1876,18 +1879,26 @@ export default function ProductListPage() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
-      <PopupAlert
-        type={popUpAlertData.type as any}
-        message={popUpAlertData.message}
-        confirmText={popUpAlertData.type === "confirm" ? "Yes" : "OK"}
-        cancelText={popUpAlertData.type === "confirm" ? "Cancel" : undefined}
-        onConfirm={popUpAlertData.onConfirm}
-        onCancel={popUpAlertData.onCancel}
-        show={popUpAlertData.isOpen}
-      />
+      {popUpAlertData.isOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[10000]">
+            <PopupAlert
+              type={popUpAlertData.type as any}
+              message={popUpAlertData.message}
+              confirmText={popUpAlertData.type === "confirm" ? "Yes" : "OK"}
+              cancelText={popUpAlertData.type === "confirm" ? "Cancel" : undefined}
+              onConfirm={popUpAlertData.onConfirm}
+              onCancel={popUpAlertData.onCancel}
+              show={popUpAlertData.isOpen}
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
