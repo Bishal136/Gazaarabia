@@ -23,6 +23,20 @@ type SyncItemResult =
   | Awaited<ReturnType<typeof upsertExternalProduct>>
   | SyncItemFailure;
 
+type BatchValidationEntry =
+  | {
+      index: number;
+      success: true;
+      data: CustomApiProductInput;
+    }
+  | {
+      index: number;
+      success: false;
+      externalProductId: string | null;
+      error: string;
+      errors: Array<{ path: string; message: string }>;
+    };
+
 /** Safely parses a JSON request body, returning a 400 response if malformed. */
 async function readJsonBody(
   req: NextRequest
@@ -83,13 +97,14 @@ function extractHttpStatus(err: unknown, fallbackStatus: number): number {
 }
 
 /**
- * Processes products sequentially so Sharp image mirroring and dynamic color/size
- * creation do not contend or spike worker memory during batch imports.
+ * Processes validated and invalid batch entries in original order so Sharp image
+ * mirroring and dynamic color/size creation run sequentially without contention,
+ * while schema-invalid items report per-item failures cleanly in batch responses.
  */
 async function syncProductBatch(
   db: any,
   seller: any,
-  items: CustomApiProductInput[]
+  entries: BatchValidationEntry[]
 ): Promise<{
   synced: number;
   failed: number;
@@ -102,7 +117,23 @@ async function syncProductBatch(
   let firstErrorStatus = 400;
   let hasRecordedErrorStatus = false;
 
-  for (const item of items) {
+  for (const entry of entries) {
+    if (!entry.success) {
+      if (!hasRecordedErrorStatus) {
+        firstErrorStatus = 400;
+        hasRecordedErrorStatus = true;
+      }
+
+      results.push({
+        externalProductId: entry.externalProductId ?? "unknown",
+        status: "failed",
+        error: entry.error,
+      });
+      failed += 1;
+      continue;
+    }
+
+    const item = entry.data;
     try {
       const result = await upsertExternalProduct(
         db,
@@ -164,12 +195,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (parsed.items.length === 0 || parsed.items.length > MAX_BATCH_SIZE) {
+    const entries: BatchValidationEntry[] =
+      "entries" in parsed && Array.isArray(parsed.entries)
+        ? parsed.entries
+        : parsed.items.map((data: CustomApiProductInput, index: number) => ({
+            index,
+            success: true as const,
+            data,
+          }));
+
+    if (entries.length === 0 || entries.length > MAX_BATCH_SIZE) {
       return NextResponse.json(
         {
           success: false,
           message:
-            parsed.items.length === 0
+            entries.length === 0
               ? "At least 1 product is required"
               : `Batch size cannot exceed ${MAX_BATCH_SIZE} products`,
         },
@@ -181,7 +221,7 @@ export async function POST(req: NextRequest) {
     const { synced, failed, results, firstErrorStatus } = await syncProductBatch(
       db,
       seller,
-      parsed.items
+      entries
     );
 
     if (!parsed.isBatch) {
