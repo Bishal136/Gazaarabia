@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
     const categoryId = searchParams.get("categoryId");
     const subcategoryId = searchParams.get("subcategoryId");
     const brandId = searchParams.get("brandId");
+    const sourceFilter = searchParams.get("source")?.trim();
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "50");
     const skip = (page - 1) * limit;
@@ -62,6 +63,17 @@ export async function GET(request: NextRequest) {
 
     if (brandId) {
       query.brandId = parseInt(brandId);
+    }
+
+    if (sourceFilter === "manual") {
+      query.$or = [
+        { isExternalProduct: { $ne: true } },
+        { externalSource: null },
+        { externalSource: "" },
+        { externalSource: "manual" },
+      ];
+    } else if (sourceFilter && sourceFilter !== "all") {
+      query.externalSource = sourceFilter;
     }
 
     const [totalCount, productsRaw] = await Promise.all([
