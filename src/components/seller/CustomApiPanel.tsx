@@ -1,19 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import {
   AlertCircle,
-  AlertTriangle,
-  ArrowUpRight,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
-  KeyRound,
   Plus,
   RefreshCw,
-  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -39,49 +33,49 @@ type CodeLangTab = "curl" | "node" | "php" | "response";
 interface EndpointSpec {
   id: EndpointId;
   method: "POST" | "GET" | "PATCH" | "DELETE";
+  title: string;
   path: string;
   summary: string;
   statuses: string;
-  methodBadge: string;
-  darkMethodBadge: string;
+  methodStyle: string;
 }
 
 const API_ENDPOINTS: readonly EndpointSpec[] = [
   {
     id: "upsert",
     method: "POST",
+    title: "Create or Update Products",
     path: "/api/v1/seller/products",
-    summary: "Upsert a single product or batch (up to 50 items)",
+    summary: "Upsert a single product or a batch of up to 50 items.",
     statuses: "201 Created · 200 Updated · 207 Partial · 400 · 401 · 429",
-    methodBadge: "bg-[#1E2A4A]/10 text-[#1E2A4A] border-[#1E2A4A]/20",
-    darkMethodBadge: "bg-white/10 text-white border-white/15",
+    methodStyle: "bg-[#f0f3f8] text-gray-900 border border-gray-300",
   },
   {
     id: "list",
     method: "GET",
+    title: "List Synced Products",
     path: "/api/v1/seller/products",
-    summary: "List synced products, SKUs, stock, and active status",
+    summary: "Fetch paginated products, SKUs, stock, and status.",
     statuses: "200 OK · 401 Unauthorized · 403 Forbidden · 429",
-    methodBadge: "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]",
-    darkMethodBadge: "bg-emerald-500/15 text-emerald-300 border-emerald-400/25",
+    methodStyle: "bg-[#eaf5ea] text-[#1e7e34] border border-[#c8e6c9]",
   },
   {
     id: "patch",
     method: "PATCH",
+    title: "Update Price or Stock",
     path: "/api/v1/seller/products/{externalId}",
-    summary: "Fast partial update for GBP price, stock, or active flag",
+    summary: "Lightweight update without re-sending images or HTML.",
     statuses: "200 Updated · 400 Validation · 404 Not Found · 401 · 429",
-    methodBadge: "bg-amber-50 text-amber-800 border-amber-200",
-    darkMethodBadge: "bg-amber-500/15 text-amber-300 border-amber-400/25",
+    methodStyle: "bg-gray-100 text-gray-800 border border-gray-300",
   },
   {
     id: "archive",
     method: "DELETE",
+    title: "Archive Product",
     path: "/api/v1/seller/products/{externalId}",
-    summary: "Soft-archive a product and deactivate its variants",
+    summary: "Soft-archive a product and deactivate its variants.",
     statuses: "200 Archived · 404 Not Found · 401 Unauthorized · 429",
-    methodBadge: "bg-rose-50 text-rose-700 border-rose-200",
-    darkMethodBadge: "bg-rose-500/15 text-rose-300 border-rose-400/25",
+    methodStyle: "bg-rose-50 text-rose-700 border border-rose-200",
   },
 ] as const;
 
@@ -92,17 +86,8 @@ const CODE_TABS: ReadonlyArray<{ id: CodeLangTab; label: string }> = [
   { id: "response", label: "Response" },
 ];
 
-const API_CONSTRAINTS: ReadonlyArray<{ label: string; value: string; mono?: boolean }> = [
-  { label: "Auth Header", value: "X-API-Key: ga_live_...", mono: true },
-  { label: "Currency", value: "GBP (£) only" },
-  { label: "Rate Limit", value: "120 requests / min" },
-  { label: "Batch Limit", value: "Up to 50 products / POST" },
-  { label: "Short Summary", value: "Max 120 plain-text chars" },
-  { label: "Remote Images", value: "Auto-mirrored 1200×1600 WebP" },
-];
-
 function formatDateTime(value: string | null): string {
-  if (!value) return "Never used";
+  if (!value) return "Never";
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return "Unknown";
   return parsed.toLocaleString("en-GB", {
@@ -334,7 +319,6 @@ $response = Http::withHeaders([
 }`;
   }
 
-  // archive (DELETE)
   if (lang === "curl") {
     return `curl -X DELETE "${baseUrl}/api/v1/seller/products/${sampleExternalId}" \\
   -H "X-API-Key: ${apiKey}"`;
@@ -514,19 +498,19 @@ export default function CustomApiPanel({
   );
 
   return (
-    <div className="space-y-5">
-      {/* Inline Alerts */}
+    <div className="space-y-6">
+      {/* Feedback Notifications */}
       {error && (
         <div
           role="alert"
           className="px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 flex items-center gap-3 text-sm font-medium"
         >
-          <AlertCircle size={16} className="text-rose-600 shrink-0" />
+          <AlertCircle size={17} className="text-rose-600 shrink-0" />
           <span className="flex-1 min-w-0">{error}</span>
           <button
             type="button"
             onClick={() => setError(null)}
-            className="p-1 rounded-md hover:bg-rose-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            className="p-1 rounded hover:bg-rose-100 transition-colors"
             aria-label="Dismiss error"
           >
             <X size={15} />
@@ -540,12 +524,12 @@ export default function CustomApiPanel({
           aria-live="polite"
           className="px-4 py-3 rounded-xl border border-[#c8e6c9] bg-[#eaf5ea] text-[#1e7e34] flex items-center gap-3 text-sm font-medium"
         >
-          <CheckCircle2 size={16} className="shrink-0" />
+          <CheckCircle2 size={17} className="shrink-0" />
           <span className="flex-1 min-w-0">{statusMessage}</span>
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            className="p-1 rounded-md hover:bg-emerald-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#009639]"
+            className="p-1 rounded hover:bg-emerald-100 transition-colors"
             aria-label="Dismiss message"
           >
             <X size={15} />
@@ -553,115 +537,97 @@ export default function CustomApiPanel({
         </div>
       )}
 
-      {/* One-Time Raw Key Reveal Banner */}
-      {newlyCreatedKey && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 sm:p-5 space-y-3">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <AlertTriangle
-                size={18}
-                className="text-amber-600 shrink-0 mt-0.5"
-              />
-              <div className="min-w-0">
-                <h4 className="text-sm font-semibold text-gray-900">
-                  API Key Generated: {newlyCreatedKey.name}
-                </h4>
-                <p className="text-xs text-amber-900 mt-0.5">
-                  Copy and store this secret key now — for security, it will not
-                  be displayed again.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setNewlyCreatedKey(null)}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-amber-900 hover:bg-amber-200/60 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
-            >
-              Dismiss
-            </button>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <code className="flex-1 min-w-0 bg-white border border-amber-300 rounded-lg px-3.5 py-2.5 text-xs sm:text-sm font-mono font-medium text-gray-900 break-all select-all">
-              {newlyCreatedKey.rawKey}
-            </code>
-            <button
-              type="button"
-              onClick={() => handleCopy(newlyCreatedKey.rawKey, "rawKey")}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#1E2A4A] hover:bg-[#16203a] text-white text-xs font-semibold transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2A4A] focus-visible:ring-offset-2"
-            >
-              {copiedId === "rawKey" ? <Check size={14} /> : <Copy size={14} />}
-              {copiedId === "rawKey" ? "Copied" : "Copy Key"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Section 1: API Keys Console */}
-      <section className="bg-white rounded-xl border border-gray-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden">
-        {/* Card Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Card 1: API Keys */}
+      <section className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="text-sm font-semibold text-gray-900">API Keys</h3>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#f0f3f8] text-gray-700 tabular-nums">
-                {activeCount} / 10 active
-              </span>
-              {typeof productCount === "number" && (
-                <span className="text-xs text-gray-500 tabular-nums">
-                  {productCount} synced {productCount === 1 ? "product" : "products"}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Scoped to inbound catalog sync (<code className="font-mono text-[11px] text-gray-700">products:read</code>,{" "}
-              <code className="font-mono text-[11px] text-gray-700">products:write</code>). Keys are SHA-256 hashed at rest.
+            <h2 className="text-base sm:text-lg font-semibold text-gray-900">
+              API Keys
+            </h2>
+            <p className="text-sm text-gray-500 mt-0.5">
+              Authenticate one-way GBP product sync requests from your external
+              website. Keys are SHA-256 hashed at rest.
             </p>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href="/seller/products?source=custom_api"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
-            >
-              View Synced Products
-              <ArrowUpRight size={13} />
-            </Link>
-            <button
-              type="button"
-              onClick={fetchKeys}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-medium transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
-            >
-              <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-              Refresh
-            </button>
-          </div>
+          <span className="text-sm text-gray-500 tabular-nums shrink-0">
+            {activeCount} of 10 active
+            {typeof productCount === "number" && productCount > 0
+              ? ` · ${productCount} synced`
+              : ""}
+          </span>
         </div>
 
-        {/* Inline Key Generator Bar */}
+        {/* One-Time Key Reveal (Calm Gazaarabia Green Surface) */}
+        {newlyCreatedKey && (
+          <div className="rounded-xl border border-[#c8e6c9] bg-[#eaf5ea]/60 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <CheckCircle2
+                  size={18}
+                  className="text-[#009639] shrink-0 mt-0.5"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-gray-900">
+                    API Key Generated: {newlyCreatedKey.name}
+                  </p>
+                  <p className="text-sm text-gray-600 mt-0.5">
+                    Copy this secret key now — for security, it will only be
+                    shown once.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewlyCreatedKey(null)}
+                className="text-xs font-medium text-gray-600 hover:text-gray-900 px-2 py-1 rounded transition-colors shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <code className="flex-1 min-w-0 bg-white border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm font-mono text-gray-900 break-all select-all">
+                {newlyCreatedKey.rawKey}
+              </code>
+              <button
+                type="button"
+                onClick={() => handleCopy(newlyCreatedKey.rawKey, "rawKey")}
+                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-semibold transition-colors shrink-0"
+              >
+                {copiedId === "rawKey" ? (
+                  <Check size={15} className="text-[#009639]" />
+                ) : (
+                  <Copy size={15} />
+                )}
+                {copiedId === "rawKey" ? "Copied" : "Copy Key"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Create Key Form */}
         <form
           onSubmit={handleCreateKey}
-          className="px-5 sm:px-6 py-3.5 bg-[#f8f9fb] border-b border-gray-200/80 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
         >
           <input
             type="text"
             maxLength={80}
             value={keyName}
             onChange={(e) => setKeyName(e.target.value)}
-            placeholder="Key label (e.g. UK Storefront Production, ERP Nightly Sync)"
+            placeholder="Key label, e.g. UK Storefront Production"
             aria-label="API Key Name"
-            className="no-focus-ring flex-1 h-10 bg-white border border-gray-300 rounded-lg px-3.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1E2A4A] focus:ring-2 focus:ring-[#1E2A4A]/15 outline-none transition-colors"
+            className="no-focus-ring flex-1 h-11 bg-white border border-gray-300 rounded-lg px-4 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none transition-colors"
           />
           <button
             type="submit"
             disabled={creating || activeCount >= 10}
-            className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
+            className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
           >
             {creating ? (
-              <RefreshCw size={15} className="animate-spin" />
+              <RefreshCw size={16} className="animate-spin" />
             ) : (
-              <Plus size={15} />
+              <Plus size={16} />
             )}
             <span>{creating ? "Generating..." : "Generate API Key"}</span>
           </button>
@@ -669,62 +635,48 @@ export default function CustomApiPanel({
 
         {/* Keys Table */}
         {loading ? (
-          <div className="py-10 flex items-center justify-center gap-2.5 text-sm text-gray-500">
-            <RefreshCw size={16} className="animate-spin text-[#1E2A4A]" />
+          <div className="py-8 flex items-center justify-center gap-2 text-sm text-gray-500">
+            <RefreshCw size={16} className="animate-spin text-gray-400" />
             Loading API keys...
           </div>
         ) : keys.length === 0 ? (
-          <div className="py-10 px-6 text-center space-y-1.5">
-            <KeyRound size={22} className="mx-auto text-gray-300" />
-            <p className="text-sm font-medium text-gray-800">
-              No API keys created yet
-            </p>
-            <p className="text-xs text-gray-500 max-w-md mx-auto">
-              Generate a key above to authenticate product sync requests from
-              your Laravel, Node.js, or custom storefront backend.
-            </p>
+          <div className="py-8 text-center text-sm text-gray-500 border-t border-gray-100">
+            No API keys yet. Generate your first key above to start syncing
+            products.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#f0f3f8] text-xs font-semibold text-gray-500 border-b border-gray-200/70">
-                  <th className="py-2.5 px-5">Name</th>
-                  <th className="py-2.5 px-5">Key Prefix</th>
-                  <th className="py-2.5 px-5">Status</th>
-                  <th className="py-2.5 px-5">Created</th>
-                  <th className="py-2.5 px-5">Last Used</th>
-                  <th className="py-2.5 px-5 text-right">Action</th>
+                <tr className="bg-[#f0f3f8] text-xs font-semibold text-gray-500">
+                  <th className="py-2.5 px-4 rounded-l-md">Name</th>
+                  <th className="py-2.5 px-4">Key Prefix</th>
+                  <th className="py-2.5 px-4">Status</th>
+                  <th className="py-2.5 px-4">Created</th>
+                  <th className="py-2.5 px-4">Last Used</th>
+                  <th className="py-2.5 px-4 rounded-r-md text-right">
+                    Action
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 text-xs">
+              <tbody className="divide-y divide-gray-100 text-sm">
                 {keys.map((key) => {
                   const isConfirming = confirmRevokeId === key.id;
                   const isRevoking = revokingId === key.id;
                   return (
                     <tr
                       key={key.id}
-                      className="hover:bg-gray-50/70 transition-colors"
+                      className="hover:bg-gray-50/60 transition-colors"
                     >
-                      <td className="py-3 px-5">
-                        <p className="font-medium text-gray-900">{key.name}</p>
-                        <div className="flex flex-wrap gap-1 mt-1">
-                          {(key.scopes || []).map((scope) => (
-                            <span
-                              key={scope}
-                              className="px-1.5 py-0.5 rounded bg-[#f0f3f8] text-gray-600 font-mono text-[10px]"
-                            >
-                              {scope}
-                            </span>
-                          ))}
-                        </div>
+                      <td className="py-3.5 px-4 font-medium text-gray-900">
+                        {key.name}
                       </td>
-                      <td className="py-3 px-5">
-                        <code className="px-2 py-1 rounded bg-gray-100 text-gray-800 font-mono text-xs">
+                      <td className="py-3.5 px-4">
+                        <code className="text-xs sm:text-sm font-mono text-gray-700">
                           {key.keyPrefix}••••••••
                         </code>
                       </td>
-                      <td className="py-3 px-5">
+                      <td className="py-3.5 px-4">
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border ${
                             key.isActive
@@ -735,24 +687,21 @@ export default function CustomApiPanel({
                           {key.isActive ? "Active" : "Revoked"}
                         </span>
                       </td>
-                      <td className="py-3 px-5 text-gray-600 whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-gray-600 whitespace-nowrap">
                         {formatDateTime(key.createdAt)}
                       </td>
-                      <td className="py-3 px-5 text-gray-600 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock size={12} className="text-gray-400" />
-                          {formatDateTime(key.lastUsedAt)}
-                        </span>
+                      <td className="py-3.5 px-4 text-gray-500 whitespace-nowrap">
+                        {formatDateTime(key.lastUsedAt)}
                       </td>
-                      <td className="py-3 px-5 text-right whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         {key.isActive ? (
                           isConfirming ? (
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="inline-flex items-center gap-2">
                               <button
                                 type="button"
                                 disabled={isRevoking}
                                 onClick={() => handleRevokeKey(key.id)}
-                                className="px-2.5 py-1 rounded-md bg-[var(--brand-primary)] hover:bg-[#c32230] text-white font-semibold text-xs disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                                className="px-3 py-1 rounded-md bg-[var(--brand-primary)] hover:bg-[#c32230] text-white font-semibold text-xs disabled:opacity-50 transition-colors"
                               >
                                 {isRevoking ? "Revoking..." : "Confirm"}
                               </button>
@@ -760,7 +709,7 @@ export default function CustomApiPanel({
                                 type="button"
                                 disabled={isRevoking}
                                 onClick={() => setConfirmRevokeId(null)}
-                                className="px-2.5 py-1 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                                className="px-3 py-1 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs transition-colors"
                               >
                                 Cancel
                               </button>
@@ -769,9 +718,8 @@ export default function CustomApiPanel({
                             <button
                               type="button"
                               onClick={() => setConfirmRevokeId(key.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-gray-200 text-gray-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                              className="text-sm font-medium text-gray-600 hover:text-[var(--brand-primary)] transition-colors"
                             >
-                              <Trash2 size={12} />
                               Revoke
                             </button>
                           )
@@ -788,21 +736,21 @@ export default function CustomApiPanel({
         )}
       </section>
 
-      {/* Section 2: Interactive Developer Quickstart & Endpoints Workbench */}
-      <section className="bg-white rounded-xl border border-gray-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden">
-        {/* Top Reference Bar */}
-        <div className="px-5 sm:px-6 py-4 border-b border-gray-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Card 2: Light-Mode Developer Quickstart & Endpoints */}
+      <section className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 space-y-6">
+        {/* Header & Base URL */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h3 className="text-sm font-semibold text-gray-900">
+            <h2 className="text-base sm:text-lg font-semibold text-gray-900">
               Developer Quickstart &amp; Endpoints
-            </h3>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Select any endpoint on the left to inspect its request payload,
-              SDK snippet, and response format.
+            </h2>
+            <p className="text-sm text-gray-500 mt-0.5">
+              Select an endpoint to view its request snippet and expected
+              response.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 min-w-0 lg:w-[460px] w-full shrink-0">
+          <div className="flex items-center gap-2 min-w-0 lg:w-[500px] w-full shrink-0">
             <label htmlFor="custom-api-base-endpoint" className="sr-only">
               Base Products Endpoint
             </label>
@@ -810,31 +758,31 @@ export default function CustomApiPanel({
               id="custom-api-base-endpoint"
               readOnly
               value={baseEndpointUrl}
-              className="no-focus-ring flex-1 min-w-0 h-9 bg-[#f5f6fa] border border-gray-200 rounded-lg px-3 text-xs font-mono text-gray-800 outline-none"
+              className="no-focus-ring flex-1 min-w-0 h-10 bg-[#f5f6fa] border border-gray-200 rounded-lg px-3 text-xs font-mono text-gray-800 outline-none"
             />
             <button
               type="button"
               onClick={() => handleCopy(baseEndpointUrl, "baseEndpoint")}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-medium transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-medium transition-colors shrink-0"
             >
               {copiedId === "baseEndpoint" ? (
-                <Check size={13} className="text-[#009639]" />
+                <Check size={14} className="text-[#009639]" />
               ) : (
-                <Copy size={13} />
+                <Copy size={14} />
               )}
-              {copiedId === "baseEndpoint" ? "Copied" : "Copy URL"}
+              {copiedId === "baseEndpoint" ? "Copied" : "Copy"}
             </button>
           </div>
         </div>
 
-        {/* 2-Column PC Split: Endpoint Explorer (Left) + Live Navy Code Workbench (Right) */}
-        <div className="grid grid-cols-1 xl:grid-cols-12">
-          {/* Left Pane: Endpoints + Constraints */}
-          <div className="xl:col-span-5 border-b xl:border-b-0 xl:border-r border-gray-200 flex flex-col bg-white">
+        {/* 2-Column Light Editorial Split */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* Left: Endpoint List + Key Notes */}
+          <div className="xl:col-span-5 space-y-5">
             <div
               role="tablist"
               aria-label="API endpoints"
-              className="divide-y divide-gray-100"
+              className="border border-gray-200 rounded-xl divide-y divide-gray-100 overflow-hidden bg-white"
             >
               {API_ENDPOINTS.map((ep) => {
                 const isSelected = ep.id === selectedEndpoint.id;
@@ -843,7 +791,7 @@ export default function CustomApiPanel({
                 return (
                   <div
                     key={ep.id}
-                    className={`flex items-center justify-between gap-2 pr-3 transition-colors border-l-[3px] ${
+                    className={`flex items-center justify-between gap-2 pr-3 border-l-[3px] transition-colors ${
                       isSelected
                         ? "bg-[#f5f6fa] border-l-[var(--brand-primary)]"
                         : "bg-white border-l-transparent hover:bg-gray-50/70"
@@ -855,20 +803,20 @@ export default function CustomApiPanel({
                       aria-selected={isSelected}
                       aria-controls="api-code-workbench"
                       onClick={() => setSelectedEndpointId(ep.id)}
-                      className="flex-1 min-w-0 text-left px-4 py-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E2A4A]"
+                      className="flex-1 min-w-0 text-left px-4 py-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-400"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2.5">
                         <span
-                          className={`inline-flex items-center justify-center w-14 py-0.5 rounded border text-[10px] font-semibold font-mono tracking-wide shrink-0 ${ep.methodBadge}`}
+                          className={`inline-flex items-center justify-center w-14 py-0.5 rounded text-xs font-semibold shrink-0 ${ep.methodStyle}`}
                         >
                           {ep.method}
                         </span>
-                        <span className="text-xs font-mono font-medium text-gray-900 truncate">
-                          {ep.path}
+                        <span className="text-sm font-semibold text-gray-900 truncate">
+                          {ep.title}
                         </span>
                       </div>
-                      <p className="text-xs text-gray-500 mt-1 pl-[66px] leading-snug">
-                        {ep.summary}
+                      <p className="text-xs font-mono text-gray-500 mt-1 truncate">
+                        {ep.path}
                       </p>
                     </button>
 
@@ -877,12 +825,12 @@ export default function CustomApiPanel({
                       onClick={() => handleCopy(fullUrl, copyKey)}
                       title={`Copy ${ep.method} URL`}
                       aria-label={`Copy ${ep.method} ${ep.path} URL`}
-                      className="p-2 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-200/60 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                      className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/60 transition-colors shrink-0"
                     >
                       {copiedId === copyKey ? (
-                        <Check size={13} className="text-[#009639]" />
+                        <Check size={14} className="text-[#009639]" />
                       ) : (
-                        <Copy size={13} />
+                        <Copy size={14} />
                       )}
                     </button>
                   </div>
@@ -890,116 +838,93 @@ export default function CustomApiPanel({
               })}
             </div>
 
-            {/* Compact API Reference Constraints */}
-            <div className="p-5 bg-[#fafbfc] border-t border-gray-200 space-y-3 flex-1">
-              <p className="text-xs font-semibold text-gray-800">
-                Request Rules &amp; Limits
-              </p>
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-                {API_CONSTRAINTS.map((item) => (
-                  <div key={item.label} className="min-w-0">
-                    <dt className="text-[11px] text-gray-500">{item.label}</dt>
-                    <dd
-                      className={`mt-0.5 text-gray-900 font-medium truncate ${
-                        item.mono ? "font-mono text-[11px]" : ""
-                      }`}
-                    >
-                      {item.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="text-[11px] text-gray-500 pt-1 border-t border-gray-200/70">
-                Also accepts{" "}
-                <code className="font-mono text-gray-700">
-                  Authorization: Bearer ga_live_...
-                </code>
-                . Upserts are idempotent per{" "}
-                <code className="font-mono text-gray-700">externalProductId</code>.
-              </p>
+            <div className="rounded-xl bg-[#f5f6fa] border border-gray-200/70 p-4 space-y-2 text-sm text-gray-600">
+              <p className="font-semibold text-gray-900">API Rules</p>
+              <ul className="space-y-1.5 text-sm text-gray-600 list-disc list-inside">
+                <li>
+                  Send your key via{" "}
+                  <span className="font-medium text-gray-900">X-API-Key</span>{" "}
+                  or Bearer header
+                </li>
+                <li>GBP (£) pricing only · 120 requests / min limit</li>
+                <li>Up to 50 products per batch · 120-char short description</li>
+                <li>Remote images are mirrored to 1200×1600 WebP locally</li>
+              </ul>
             </div>
           </div>
 
-          {/* Right Pane: Dark Navy Code Workbench matching Gazaarabia Sidebar */}
+          {/* Right: Clean Light-Mode Code Card */}
           <div
             id="api-code-workbench"
             role="tabpanel"
-            className="xl:col-span-7 bg-[#151c2e] text-gray-100 flex flex-col min-w-0"
+            className="xl:col-span-7 rounded-xl border border-gray-200 bg-[#f8f9fb] overflow-hidden flex flex-col min-w-0"
           >
-            {/* Workbench Toolbar */}
-            <div className="px-4 sm:px-5 py-3 bg-[#1c253d] border-b border-white/10 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={`px-2 py-0.5 rounded border text-[10px] font-semibold font-mono shrink-0 ${selectedEndpoint.darkMethodBadge}`}
-                >
-                  {selectedEndpoint.method}
-                </span>
-                <span className="text-xs font-mono text-gray-200 truncate">
-                  {selectedEndpoint.path}
-                </span>
+            <div className="px-4 py-3 bg-[#f0f3f8] border-b border-gray-200 flex flex-wrap items-center justify-between gap-2.5">
+              <div
+                role="tablist"
+                aria-label="API code snippet languages"
+                className="inline-flex items-center gap-1 flex-wrap"
+              >
+                {CODE_TABS.map((tab) => {
+                  const isSelected = activeCodeLang === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      id={`snippet-tab-${tab.id}`}
+                      aria-selected={isSelected}
+                      onClick={() => setActiveCodeLang(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${
+                        isSelected
+                          ? "bg-white text-gray-900 shadow-sm border border-gray-200"
+                          : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                <div
-                  role="tablist"
-                  aria-label="API code snippet languages"
-                  className="inline-flex items-center rounded-lg bg-[#111726] p-0.5 border border-white/10"
-                >
-                  {CODE_TABS.map((tab) => {
-                    const isSelected = activeCodeLang === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        id={`snippet-tab-${tab.id}`}
-                        aria-selected={isSelected}
-                        onClick={() => setActiveCodeLang(tab.id)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-                          isSelected
-                            ? "bg-[var(--brand-primary)] text-white"
-                            : "text-gray-300 hover:text-white"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopy(
-                      activeCode,
-                      `code-${selectedEndpoint.id}-${activeCodeLang}`
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-gray-100 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-                >
-                  {copiedId ===
-                  `code-${selectedEndpoint.id}-${activeCodeLang}` ? (
-                    <Check size={13} className="text-emerald-400" />
-                  ) : (
-                    <Copy size={13} />
-                  )}
-                  {copiedId ===
-                  `code-${selectedEndpoint.id}-${activeCodeLang}`
-                    ? "Copied"
-                    : "Copy"}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopy(
+                    activeCode,
+                    `code-${selectedEndpoint.id}-${activeCodeLang}`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-semibold transition-colors"
+              >
+                {copiedId ===
+                `code-${selectedEndpoint.id}-${activeCodeLang}` ? (
+                  <Check size={13} className="text-[#009639]" />
+                ) : (
+                  <Copy size={13} />
+                )}
+                {copiedId === `code-${selectedEndpoint.id}-${activeCodeLang}`
+                  ? "Copied"
+                  : "Copy snippet"}
+              </button>
             </div>
 
-            {/* Code Output */}
-            <pre className="p-4 sm:p-5 text-[12px] leading-6 font-mono text-gray-100 overflow-x-auto flex-1 min-h-[300px]">
+            <div className="px-5 py-2.5 bg-white border-b border-gray-200/80 flex items-center justify-between gap-2 text-xs text-gray-500">
+              <span className="font-mono text-gray-800 truncate">
+                {selectedEndpoint.method} {selectedEndpoint.path}
+              </span>
+              <span className="hidden sm:inline shrink-0">
+                {selectedEndpoint.summary}
+              </span>
+            </div>
+
+            <pre className="p-5 text-[13px] leading-6 font-mono text-gray-800 overflow-x-auto flex-1 min-h-[300px]">
               <code>{activeCode}</code>
             </pre>
 
-            {/* Status Codes Strip */}
-            <div className="px-4 sm:px-5 py-2.5 bg-[#111726] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400 font-mono">
-              <span>HTTP Statuses</span>
-              <span className="text-gray-300">{selectedEndpoint.statuses}</span>
+            <div className="px-5 py-2.5 bg-white border-t border-gray-200 text-xs text-gray-500 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-gray-700">Responses</span>
+              <span>{selectedEndpoint.statuses}</span>
             </div>
           </div>
         </div>

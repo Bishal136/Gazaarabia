@@ -1,23 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { storeIntegrationService } from "@/lib/services/seller/storeIntegrationService";
 import type { MultiChannelStoreStatus, StoreSyncLogEntry } from "@/types/store";
 import CustomApiPanel from "@/components/seller/CustomApiPanel";
 import {
   AlertCircle,
-  ArrowRight,
-  ArrowUpRight,
   Check,
   CheckCircle2,
   Copy,
   Eye,
   EyeOff,
-  KeyRound,
-  Link2,
   RefreshCw,
-  ShoppingBag,
   X,
 } from "lucide-react";
 
@@ -99,8 +94,8 @@ const FEEDBACK_STYLES: Record<
     icon: AlertCircle,
   },
   info: {
-    container: "bg-[#f0f3f8] text-[#1E2A4A] border-gray-300",
-    iconClass: "text-[#1E2A4A]",
+    container: "bg-[#f0f3f8] text-gray-800 border-gray-200",
+    iconClass: "text-gray-600",
     icon: RefreshCw,
   },
   success: {
@@ -127,7 +122,7 @@ function getSyncStatusStyle(status: string): { label: string; className: string 
   if (normalized === "running" || normalized === "pending") {
     return {
       label: normalized === "running" ? "Running" : "Pending",
-      className: "bg-[#f0f3f8] text-[#1E2A4A] border-gray-300",
+      className: "bg-gray-100 text-gray-700 border-gray-200",
     };
   }
   return {
@@ -141,7 +136,6 @@ export default function StoreConnect({ sellerId, token }: Props) {
   const [storeStatus, setStoreStatus] =
     useState<MultiChannelStoreStatus | null>(null);
   const [fetching, setFetching] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const [wooForm, setWooForm] = useState<WooFormState>({
@@ -168,9 +162,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
   const fetchStatus = useCallback(
     async (preserveActiveTab = false) => {
       if (!token) return;
-      if (preserveActiveTab) {
-        setRefreshing(true);
-      } else {
+      if (!preserveActiveTab) {
         setStatusError(null);
       }
       try {
@@ -202,7 +194,6 @@ export default function StoreConnect({ sellerId, token }: Props) {
         }
       } finally {
         setFetching(false);
-        setRefreshing(false);
       }
     },
     [sellerId, token]
@@ -400,76 +391,41 @@ export default function StoreConnect({ sellerId, token }: Props) {
   const webhookUrl =
     wooStatus.webhookUrl || storeStatus?.wooWebhookUrl || "";
   const recentSyncs: StoreSyncLogEntry[] = storeStatus?.recentSyncs ?? [];
-  const totalSyncedProducts =
-    (shopifyStatus.productCount || 0) +
-    (wooStatus.productCount || 0) +
-    (customApiStatus.productCount || 0);
-  const manualProductCount = storeStatus?.manualProductCount ?? 0;
 
-  const channelTabs = useMemo(
-    () => [
-      {
-        id: "shopify" as const,
-        title: "Shopify",
-        subtitle: "Shopify App Sync",
-        icon: ShoppingBag,
-        isReady: shopifyStatus.connected,
-        statusLabel: shopifyStatus.connected ? "Connected" : "Not connected",
-        productCount: shopifyStatus.productCount ?? 0,
-        metaLabel: shopifyStatus.shopDomain
-          ? shopifyStatus.shopDomain
-          : `Last sync: ${formatSyncTimestamp(
-              shopifyStatus.lastSyncedAt,
-              "Never"
-            )}`,
-      },
-      {
-        id: "woocommerce" as const,
-        title: "WooCommerce",
-        subtitle: "WordPress REST API",
-        icon: Link2,
-        isReady: wooStatus.connected,
-        statusLabel: wooStatus.connected ? "Connected" : "Not connected",
-        productCount: wooStatus.productCount ?? 0,
-        metaLabel: `Last sync: ${formatSyncTimestamp(
-          wooStatus.lastSyncedAt,
-          "Never"
-        )}`,
-      },
-      {
-        id: "custom_api" as const,
-        title: "Custom Website API",
-        subtitle: "X-API-Key REST Push",
-        icon: KeyRound,
-        isReady: customApiStatus.activeKeysCount > 0,
-        statusLabel:
-          customApiStatus.activeKeysCount > 0
-            ? `${customApiStatus.activeKeysCount} Active ${
-                customApiStatus.activeKeysCount === 1 ? "Key" : "Keys"
-              }`
-            : "No keys yet",
-        productCount: customApiStatus.productCount ?? 0,
-        metaLabel: `Last used: ${formatSyncTimestamp(
-          customApiStatus.lastUsedAt,
-          "Never"
-        )}`,
-      },
-    ],
-    [shopifyStatus, wooStatus, customApiStatus]
-  );
+  const tabs: Array<{
+    id: ActiveChannelTab;
+    label: string;
+    isReady: boolean;
+    statusText: string;
+  }> = [
+    {
+      id: "shopify",
+      label: "Shopify",
+      isReady: shopifyStatus.connected,
+      statusText: shopifyStatus.connected ? "Connected" : "",
+    },
+    {
+      id: "woocommerce",
+      label: "WooCommerce",
+      isReady: wooStatus.connected,
+      statusText: wooStatus.connected ? "Connected" : "",
+    },
+    {
+      id: "custom_api",
+      label: "Custom Website API",
+      isReady: customApiStatus.activeKeysCount > 0,
+      statusText:
+        customApiStatus.activeKeysCount > 0
+          ? `${customApiStatus.activeKeysCount} active`
+          : "",
+    },
+  ];
 
   if (fetching) {
     return (
       <div className="space-y-5">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-28 rounded-xl bg-white border border-gray-200/80 animate-pulse"
-            />
-          ))}
-        </div>
-        <div className="h-72 rounded-xl bg-white border border-gray-200/80 animate-pulse" />
+        <div className="h-12 w-full border-b border-gray-200 animate-pulse bg-white/50 rounded-t-xl" />
+        <div className="h-80 rounded-2xl bg-white border border-gray-100 animate-pulse" />
       </div>
     );
   }
@@ -478,23 +434,23 @@ export default function StoreConnect({ sellerId, token }: Props) {
     return (
       <div
         role="alert"
-        className="rounded-xl border border-rose-200 bg-rose-50 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
         <div className="flex items-start gap-3 text-rose-800">
           <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
           <div>
             <p className="text-sm font-semibold text-rose-900">
-              Unable to load channel integrations
+              Unable to load store integrations
             </p>
-            <p className="text-xs text-rose-700 mt-0.5">{statusError}</p>
+            <p className="text-sm text-rose-700 mt-0.5">{statusError}</p>
           </div>
         </div>
         <button
           type="button"
           onClick={() => fetchStatus(false)}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] text-white text-xs font-semibold transition-colors shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] text-white text-sm font-semibold transition-colors shrink-0"
         >
-          <RefreshCw size={14} />
+          <RefreshCw size={15} />
           Retry
         </button>
       </div>
@@ -505,240 +461,139 @@ export default function StoreConnect({ sellerId, token }: Props) {
   const ActiveFeedbackIcon = activeFeedbackStyle?.icon;
 
   return (
-    <div className="w-full space-y-5">
-      {/* Compact Page Context Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-gray-900 tracking-tight">
-            Inbound Sales Channels
-          </h2>
-          <p className="text-xs text-gray-500 mt-0.5">
-            One-way product import in GBP (£) from Shopify, WooCommerce, or your
-            Custom Website API. Customer orders and payouts stay managed inside
-            Gazaarabia.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-gray-200 text-xs text-gray-600 tabular-nums">
-            <span>
-              <strong className="font-semibold text-gray-900">
-                {totalSyncedProducts}
-              </strong>{" "}
-              synced
-            </span>
-            <span className="text-gray-300">·</span>
-            <Link
-              href="/seller/products?source=manual"
-              className="hover:text-[var(--brand-primary)] transition-colors"
-            >
-              <strong className="font-semibold text-gray-900">
-                {manualProductCount}
-              </strong>{" "}
-              manual
-            </Link>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => fetchStatus(true)}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-medium transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
-          >
-            <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
-            Refresh
-          </button>
-
-          <Link
-            href="/seller/products"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
-          >
-            View Catalog
-            <ArrowUpRight size={13} />
-          </Link>
-        </div>
-      </div>
-
-      {/* 3-Channel Selector Strip */}
-      <div
-        role="tablist"
-        aria-label="Sales channel integrations"
-        className="grid grid-cols-1 md:grid-cols-3 gap-4"
-      >
-        {channelTabs.map((channel) => {
-          const Icon = channel.icon;
-          const isSelected = activeTab === channel.id;
-          return (
-            <button
-              key={channel.id}
-              type="button"
-              role="tab"
-              id={`channel-tab-${channel.id}`}
-              aria-selected={isSelected}
-              aria-controls={`channel-panel-${channel.id}`}
-              onClick={() => handleSelectTab(channel.id)}
-              className={`relative text-left rounded-xl p-4 sm:p-5 bg-white border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2 overflow-hidden ${
-                isSelected
-                  ? "border-[var(--brand-primary)] shadow-[0_2px_8px_rgba(232,44,63,0.08)]"
-                  : "border-gray-200/80 hover:border-gray-300 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute inset-x-0 top-0 h-[3px] transition-colors ${
-                  isSelected ? "bg-[var(--brand-primary)]" : "bg-transparent"
+    <div className="w-full space-y-6">
+      {/* Clean Underline Channel Navigation Bar */}
+      <div className="border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Sales channel integrations"
+          className="flex items-center gap-6 sm:gap-8 overflow-x-auto no-scrollbar"
+        >
+          {tabs.map((tab) => {
+            const isSelected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`channel-tab-${tab.id}`}
+                aria-selected={isSelected}
+                aria-controls={`channel-panel-${tab.id}`}
+                onClick={() => handleSelectTab(tab.id)}
+                className={`relative pb-3.5 text-sm sm:text-[15px] whitespace-nowrap inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 rounded-t ${
+                  isSelected
+                    ? "text-gray-900 font-semibold border-b-2 border-[var(--brand-primary)] -mb-[1px]"
+                    : "text-gray-500 hover:text-gray-800 font-medium border-b-2 border-transparent -mb-[1px]"
                 }`}
-              />
+              >
+                <span>{tab.label}</span>
+                {tab.isReady && tab.statusText && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-[#eaf5ea] text-[#1e7e34] border border-[#c8e6c9]">
+                    {tab.statusText}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                      isSelected
-                        ? "bg-[#1E2A4A] text-white"
-                        : "bg-[#f0f3f8] text-[#1E2A4A]"
-                    }`}
-                  >
-                    <Icon size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-gray-900 truncate">
-                      {channel.title}
-                    </p>
-                    <p className="text-xs text-gray-500 truncate">
-                      {channel.subtitle}
-                    </p>
-                  </div>
-                </div>
-
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border shrink-0 ${
-                    channel.isReady
-                      ? "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]"
-                      : "bg-gray-100 text-gray-600 border-gray-200"
-                  }`}
-                >
-                  {channel.statusLabel}
-                </span>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-2 text-xs text-gray-500">
-                <span className="font-medium text-gray-800 tabular-nums shrink-0">
-                  {channel.productCount}{" "}
-                  {channel.productCount === 1 ? "product" : "products"}
-                </span>
-                <span className="truncate">{channel.metaLabel}</span>
-              </div>
-            </button>
-          );
-        })}
+        <Link
+          href={`/seller/products?source=${activeTab}`}
+          className="pb-3.5 text-sm font-medium text-gray-600 hover:text-[var(--brand-primary)] transition-colors whitespace-nowrap self-start sm:self-auto"
+        >
+          View imported products
+        </Link>
       </div>
 
-      {/* Active Workspace Panel: SHOPIFY */}
+      {/* SHOPIFY PANEL */}
       {activeTab === "shopify" && (
         <div
           role="tabpanel"
           id="channel-panel-shopify"
           aria-labelledby="channel-tab-shopify"
-          className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+          className="grid grid-cols-1 lg:grid-cols-3 gap-6"
         >
-          <div className="lg:col-span-7 bg-white rounded-xl border border-gray-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-100">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-900">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-semibold text-gray-900">
                   Shopify Companion App
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Install the Gazaarabia app from Shopify Admin to sync products
-                  and variants automatically.
+                </h2>
+                <p className="text-sm text-gray-500 mt-1">
+                  Sync products, variants, GBP pricing, and stock one-way from
+                  your Shopify Admin into Gazaarabia.
                 </p>
               </div>
-              <Link
-                href="/seller/products?source=shopify"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-medium transition-colors shrink-0 w-fit"
+              <span
+                className={`inline-flex items-center px-3 py-1 rounded-md text-xs font-medium border shrink-0 w-fit ${
+                  shopifyStatus.connected
+                    ? "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]"
+                    : "bg-gray-100 text-gray-600 border-gray-200"
+                }`}
               >
-                View Shopify Products
-                <ArrowUpRight size={13} />
-              </Link>
+                {shopifyStatus.connected ? "Connected" : "Not connected"}
+              </span>
             </div>
 
             {shopifyStatus.connected ? (
-              <div className="space-y-4">
-                <div className="rounded-lg border border-[#c8e6c9] bg-[#eaf5ea]/70 px-4 py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <CheckCircle2
-                      size={16}
-                      className="text-[#009639] shrink-0"
-                    />
-                    <span className="text-sm font-medium text-[#1e7e34] truncate">
-                      Linked to{" "}
-                      <strong className="font-semibold">
-                        {shopifyStatus.shopDomain || "Shopify Store"}
-                      </strong>
-                    </span>
-                  </div>
-                  <span className="text-xs font-medium text-[#1e7e34] shrink-0">
-                    Active
-                  </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+                <div className="rounded-xl bg-[#f5f6fa] border border-gray-200/70 p-4">
+                  <p className="text-xs font-medium text-gray-500">
+                    Store domain
+                  </p>
+                  <p className="text-sm font-semibold text-gray-900 mt-1 truncate">
+                    {shopifyStatus.shopDomain || "—"}
+                  </p>
                 </div>
-
-                <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="rounded-lg bg-[#f8f9fb] border border-gray-200/70 p-3.5">
-                    <dt className="text-[11px] text-gray-500">Store Domain</dt>
-                    <dd className="text-xs font-mono font-medium text-gray-900 mt-1 truncate">
-                      {shopifyStatus.shopDomain || "—"}
-                    </dd>
-                  </div>
-                  <div className="rounded-lg bg-[#f8f9fb] border border-gray-200/70 p-3.5">
-                    <dt className="text-[11px] text-gray-500">
-                      Synced Products
-                    </dt>
-                    <dd className="text-base font-semibold text-gray-900 mt-0.5 tabular-nums">
-                      {shopifyStatus.productCount}
-                    </dd>
-                  </div>
-                  <div className="rounded-lg bg-[#f8f9fb] border border-gray-200/70 p-3.5">
-                    <dt className="text-[11px] text-gray-500">Last Sync</dt>
-                    <dd className="text-xs font-medium text-gray-900 mt-1">
-                      {formatSyncTimestamp(
-                        shopifyStatus.lastSyncedAt,
-                        "Pending first sync"
-                      )}
-                    </dd>
-                  </div>
-                </dl>
+                <div className="rounded-xl bg-[#f5f6fa] border border-gray-200/70 p-4">
+                  <p className="text-xs font-medium text-gray-500">
+                    Synced products
+                  </p>
+                  <p className="text-xl font-bold text-gray-900 mt-0.5 tabular-nums">
+                    {shopifyStatus.productCount}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#f5f6fa] border border-gray-200/70 p-4">
+                  <p className="text-xs font-medium text-gray-500">Last sync</p>
+                  <p className="text-sm font-medium text-gray-900 mt-1">
+                    {formatSyncTimestamp(
+                      shopifyStatus.lastSyncedAt,
+                      "Pending first sync"
+                    )}
+                  </p>
+                </div>
               </div>
             ) : (
-              <ol className="space-y-3">
+              <ol className="space-y-3 pt-1">
                 {[
                   {
                     step: "1",
-                    title: "Install Gazaarabia App in Shopify Admin",
-                    body: "Open Shopify Admin, install the Gazaarabia Companion App, and approve read-only product & inventory permissions.",
+                    title: "Install the Gazaarabia app from Shopify Admin",
+                    body: "Approve read-only product and inventory permissions inside your Shopify store.",
                   },
                   {
                     step: "2",
-                    title: "Link your Gazaarabia Seller Account",
-                    body: "Click Connect inside the Shopify app to confirm linking on /shopify/connect while signed into this seller account.",
+                    title: "Link your Gazaarabia seller account",
+                    body: "Click Connect inside the Shopify app to confirm linking on /shopify/connect while signed in here.",
                   },
                   {
                     step: "3",
-                    title: "Automatic Catalog & Variant Sync",
-                    body: "Products, GBP prices, size/color variants, and stock updates flow automatically into your Seller Products list.",
+                    title: "Products import automatically",
+                    body: "Your catalog, size/color variants, and GBP pricing sync directly to your Seller Products page.",
                   },
                 ].map((item) => (
                   <li
                     key={item.step}
-                    className="flex items-start gap-3 rounded-lg bg-[#f8f9fb] border border-gray-200/70 p-3.5"
+                    className="flex items-start gap-3.5 rounded-xl bg-[#f5f6fa] px-4 py-3.5"
                   >
-                    <span className="w-6 h-6 rounded-full bg-[#1E2A4A] text-white text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">
+                    <span className="w-6 h-6 rounded-full bg-white border border-gray-200 text-gray-800 text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">
                       {item.step}
                     </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-900">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">
                         {item.title}
                       </p>
-                      <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
+                      <p className="text-sm text-gray-600 mt-0.5">
                         {item.body}
                       </p>
                     </div>
@@ -748,92 +603,83 @@ export default function StoreConnect({ sellerId, token }: Props) {
             )}
           </div>
 
-          <div className="lg:col-span-5 bg-white rounded-xl border border-gray-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 flex flex-col justify-between gap-6">
             <div className="space-y-4">
-              <h4 className="text-sm font-semibold text-gray-900">
-                Inbound Sync Details
-              </h4>
-              <dl className="divide-y divide-gray-100 text-xs">
-                <div className="py-2.5 flex items-center justify-between gap-4">
-                  <dt className="text-gray-500">Sync Direction</dt>
+              <h3 className="text-base font-semibold text-gray-900">
+                Sync Details
+              </h3>
+              <dl className="divide-y divide-gray-100 text-sm">
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <dt className="text-gray-500">Direction</dt>
                   <dd className="font-medium text-gray-900">
-                    Shopify → Gazaarabia
+                    Shopify to Gazaarabia
                   </dd>
                 </div>
-                <div className="py-2.5 flex items-center justify-between gap-4">
-                  <dt className="text-gray-500">Real-Time Webhooks</dt>
-                  <dd className="font-mono text-gray-800">
-                    products/update, delete
-                  </dd>
-                </div>
-                <div className="py-2.5 flex items-center justify-between gap-4">
-                  <dt className="text-gray-500">Pricing Currency</dt>
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <dt className="text-gray-500">Currency</dt>
                   <dd className="font-medium text-gray-900">GBP (£)</dd>
                 </div>
-                <div className="py-2.5 flex items-center justify-between gap-4">
-                  <dt className="text-gray-500">Order Fulfillment</dt>
+                <div className="py-3 flex items-center justify-between gap-4">
+                  <dt className="text-gray-500">Orders &amp; payouts</dt>
                   <dd className="font-medium text-gray-900">
-                    Native inside Gazaarabia
+                    Native in Gazaarabia
                   </dd>
                 </div>
               </dl>
             </div>
 
             <div className="pt-4 border-t border-gray-100 flex items-center justify-between gap-3">
-              <p className="text-xs text-gray-500">
-                Using a custom storefront instead?
-              </p>
+              <span className="text-sm text-gray-500">Custom website?</span>
               <button
                 type="button"
                 onClick={() => handleSelectTab("custom_api")}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-primary)] hover:underline shrink-0"
+                className="text-sm font-semibold text-gray-900 hover:text-[var(--brand-primary)] transition-colors"
               >
                 Use Custom API
-                <ArrowRight size={13} />
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Active Workspace Panel: WOOCOMMERCE */}
+      {/* WOOCOMMERCE PANEL */}
       {activeTab === "woocommerce" && (
         <div
           role="tabpanel"
           id="channel-panel-woocommerce"
           aria-labelledby="channel-tab-woocommerce"
-          className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+          className="grid grid-cols-1 lg:grid-cols-3 gap-6"
         >
-          {/* Left: WooCommerce Credentials Form */}
-          <div className="lg:col-span-7 bg-white rounded-xl border border-gray-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-100">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-900">
-                  WooCommerce REST API Connection
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Generate Read-Only REST API keys in WordPress under
-                  WooCommerce → Settings → Advanced → REST API.
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-semibold text-gray-900">
+                  WooCommerce REST API
+                </h2>
+                <p className="text-sm text-gray-500 mt-1">
+                  Create Read-Only REST API keys in WordPress under WooCommerce
+                  → Settings → Advanced → REST API.
                 </p>
               </div>
-              <Link
-                href="/seller/products?source=woocommerce"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-medium transition-colors shrink-0 w-fit"
+              <span
+                className={`inline-flex items-center px-3 py-1 rounded-md text-xs font-medium border shrink-0 w-fit ${
+                  wooStatus.connected
+                    ? "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]"
+                    : "bg-gray-100 text-gray-600 border-gray-200"
+                }`}
               >
-                View Products
-                <ArrowUpRight size={13} />
-              </Link>
+                {wooStatus.connected ? "Connected" : "Not connected"}
+              </span>
             </div>
 
-            {/* Explicit Feedback Banner (Rose error / Navy info / Green success) */}
             {feedback && activeFeedbackStyle && ActiveFeedbackIcon && (
               <div
                 role={feedback.type === "error" ? "alert" : "status"}
                 aria-live="polite"
-                className={`px-4 py-3 rounded-lg border flex items-center gap-2.5 text-xs sm:text-sm font-medium ${activeFeedbackStyle.container}`}
+                className={`px-4 py-3 rounded-xl border flex items-center gap-3 text-sm font-medium ${activeFeedbackStyle.container}`}
               >
                 <ActiveFeedbackIcon
-                  size={16}
+                  size={17}
                   className={`shrink-0 ${activeFeedbackStyle.iconClass} ${
                     feedback.type === "info" ? "animate-spin" : ""
                   }`}
@@ -845,7 +691,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
                   className="p-1 rounded hover:bg-black/5 transition-colors shrink-0"
                   aria-label="Dismiss notification"
                 >
-                  <X size={14} />
+                  <X size={15} />
                 </button>
               </div>
             )}
@@ -854,14 +700,14 @@ export default function StoreConnect({ sellerId, token }: Props) {
               <div className="space-y-1.5">
                 <label
                   htmlFor="woo-site-url"
-                  className="block text-xs font-medium text-gray-700"
+                  className="block text-sm font-medium text-gray-700"
                 >
                   Store Site URL
                 </label>
                 <input
                   id="woo-site-url"
                   type="url"
-                  className="no-focus-ring w-full h-10 bg-white border border-gray-300 rounded-lg px-3.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#1E2A4A] focus:ring-2 focus:ring-[#1E2A4A]/15 outline-none transition-colors"
+                  className="no-focus-ring w-full h-11 bg-white border border-gray-300 rounded-lg px-3.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none transition-colors"
                   placeholder="https://yourstore.co.uk"
                   value={wooForm.siteUrl}
                   onChange={(e) => updateWooForm("siteUrl", e.target.value)}
@@ -872,14 +718,14 @@ export default function StoreConnect({ sellerId, token }: Props) {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="woo-consumer-key"
-                    className="block text-xs font-medium text-gray-700"
+                    className="block text-sm font-medium text-gray-700"
                   >
                     Consumer Key
                   </label>
                   <input
                     id="woo-consumer-key"
                     type="text"
-                    className="no-focus-ring w-full h-10 bg-white border border-gray-300 rounded-lg px-3.5 text-sm font-mono text-gray-900 placeholder:text-gray-400 focus:border-[#1E2A4A] focus:ring-2 focus:ring-[#1E2A4A]/15 outline-none transition-colors"
+                    className="no-focus-ring w-full h-11 bg-white border border-gray-300 rounded-lg px-3.5 text-sm font-mono text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none transition-colors"
                     placeholder="ck_xxxxxxxxxxxxxxxx"
                     value={wooForm.consumerKey}
                     onChange={(e) =>
@@ -891,7 +737,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="woo-consumer-secret"
-                    className="block text-xs font-medium text-gray-700"
+                    className="block text-sm font-medium text-gray-700"
                   >
                     Consumer Secret
                   </label>
@@ -899,7 +745,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
                     <input
                       id="woo-consumer-secret"
                       type={showWooSecret ? "text" : "password"}
-                      className="no-focus-ring w-full h-10 bg-white border border-gray-300 rounded-lg pl-3.5 pr-10 text-sm font-mono text-gray-900 placeholder:text-gray-400 focus:border-[#1E2A4A] focus:ring-2 focus:ring-[#1E2A4A]/15 outline-none transition-colors"
+                      className="no-focus-ring w-full h-11 bg-white border border-gray-300 rounded-lg pl-3.5 pr-11 text-sm font-mono text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none transition-colors"
                       placeholder="cs_xxxxxxxxxxxxxxxx"
                       value={wooForm.consumerSecret}
                       onChange={(e) =>
@@ -915,9 +761,9 @@ export default function StoreConnect({ sellerId, token }: Props) {
                           : "Show consumer secret"
                       }
                       aria-pressed={showWooSecret}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 transition-colors"
                     >
-                      {showWooSecret ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showWooSecret ? <EyeOff size={17} /> : <Eye size={17} />}
                     </button>
                   </div>
                 </div>
@@ -927,7 +773,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
                 <button
                   type="submit"
                   disabled={connectingWoo || syncingWoo}
-                  className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] text-white text-sm font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
+                  className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] text-white text-sm font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
                 >
                   {connectingWoo && (
                     <RefreshCw size={15} className="animate-spin" />
@@ -942,7 +788,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
                     type="button"
                     onClick={handleWooSync}
                     disabled={connectingWoo || syncingWoo}
-                    className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-lg bg-[#1E2A4A] hover:bg-[#16203a] text-white text-sm font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E2A4A] focus-visible:ring-offset-2"
+                    className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 hover:border-gray-400 text-gray-800 text-sm font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                   >
                     <RefreshCw
                       size={15}
@@ -961,35 +807,32 @@ export default function StoreConnect({ sellerId, token }: Props) {
             </form>
           </div>
 
-          {/* Right: Webhook URL + Recent Sync Activity */}
-          <div className="lg:col-span-5 space-y-5">
+          <div className="space-y-6">
             {webhookUrl && (
-              <div className="bg-white rounded-xl border border-gray-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-5 space-y-3">
-                <div>
-                  <h4 className="text-sm font-semibold text-gray-900">
-                    Webhook Delivery URL
-                  </h4>
-                  <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
-                    Add under WooCommerce → Settings → Advanced → Webhooks and
-                    set Secret to your Consumer Secret.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
+              <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 space-y-3">
+                <h3 className="text-base font-semibold text-gray-900">
+                  Webhook Delivery URL
+                </h3>
+                <p className="text-sm text-gray-500">
+                  Add under WooCommerce → Settings → Advanced → Webhooks using
+                  your Consumer Secret.
+                </p>
+                <div className="flex items-center gap-2 pt-1">
                   <input
                     readOnly
                     aria-label="WooCommerce Webhook Delivery URL"
                     value={webhookUrl}
-                    className="no-focus-ring flex-1 min-w-0 h-9 bg-[#f5f6fa] border border-gray-200 rounded-lg px-3 text-xs font-mono text-gray-800 outline-none"
+                    className="no-focus-ring flex-1 min-w-0 h-10 bg-[#f5f6fa] border border-gray-200 rounded-lg px-3 text-xs font-mono text-gray-800 outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => handleCopyWebhook(webhookUrl)}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-medium transition-colors shrink-0"
+                    className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-medium transition-colors shrink-0"
                   >
                     {copiedWebhook ? (
-                      <Check size={13} className="text-[#009639]" />
+                      <Check size={14} className="text-[#009639]" />
                     ) : (
-                      <Copy size={13} />
+                      <Copy size={14} />
                     )}
                     {copiedWebhook ? "Copied" : "Copy"}
                   </button>
@@ -997,52 +840,49 @@ export default function StoreConnect({ sellerId, token }: Props) {
               </div>
             )}
 
-            <div className="bg-white rounded-xl border border-gray-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
-                <h4 className="text-sm font-semibold text-gray-900">
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-gray-900">
                   Recent Sync Activity
-                </h4>
+                </h3>
                 <span className="text-xs text-gray-500">
                   {recentSyncs.length} latest
                 </span>
               </div>
 
               {recentSyncs.length === 0 ? (
-                <div className="p-6 text-center text-xs text-gray-500">
-                  No sync runs recorded yet. Connect your store and click Sync
-                  Products Now.
-                </div>
+                <p className="text-sm text-gray-500 py-4 text-center">
+                  No sync runs recorded yet.
+                </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
+                  <table className="w-full text-left border-collapse text-sm">
                     <thead>
-                      <tr className="bg-[#f0f3f8] text-gray-500 font-semibold border-b border-gray-200/70">
-                        <th className="py-2 px-4">Status</th>
-                        <th className="py-2 px-4">Imported</th>
-                        <th className="py-2 px-4">Skipped</th>
-                        <th className="py-2 px-4 text-right">Date</th>
+                      <tr className="bg-[#f0f3f8] text-xs font-semibold text-gray-500">
+                        <th className="py-2 px-3 rounded-l-md">Status</th>
+                        <th className="py-2 px-3">Imported</th>
+                        <th className="py-2 px-3 rounded-r-md text-right">
+                          Date
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {recentSyncs.map((log) => {
                         const badge = getSyncStatusStyle(log.status);
                         return (
-                          <tr key={log.id} className="hover:bg-gray-50/70">
-                            <td className="py-2.5 px-4">
+                          <tr key={log.id}>
+                            <td className="py-3 px-3">
                               <span
                                 title={log.error || undefined}
-                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${badge.className}`}
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border ${badge.className}`}
                               >
                                 {badge.label}
                               </span>
                             </td>
-                            <td className="py-2.5 px-4 font-medium text-gray-900 tabular-nums">
+                            <td className="py-3 px-3 font-medium text-gray-900 tabular-nums">
                               {log.imported}
                             </td>
-                            <td className="py-2.5 px-4 text-gray-600 tabular-nums">
-                              {log.skipped}
-                            </td>
-                            <td className="py-2.5 px-4 text-right text-gray-500 whitespace-nowrap">
+                            <td className="py-3 px-3 text-right text-xs text-gray-500 whitespace-nowrap">
                               {formatSyncTimestamp(log.createdAt, "—")}
                             </td>
                           </tr>
@@ -1057,7 +897,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
         </div>
       )}
 
-      {/* Active Workspace Panel: CUSTOM WEBSITE API */}
+      {/* CUSTOM WEBSITE API PANEL */}
       {activeTab === "custom_api" && (
         <div
           role="tabpanel"

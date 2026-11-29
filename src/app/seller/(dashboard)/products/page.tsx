@@ -16,8 +16,6 @@ import {
   CheckCircle2,
   XCircle,
   AlertCircle,
-  AlertTriangle,
-  Tag,
   Star,
   Filter,
   ChevronDown,
@@ -26,12 +24,8 @@ import {
   KeyRound,
   Copy,
   ExternalLink,
-  Terminal,
   X,
   RefreshCw,
-  Store,
-  Globe,
-  Clock,
 } from "lucide-react";
 import Pagination from "@/components/seller/Pagination";
 import PopupAlert from "@/components/PopupAlert";
@@ -84,74 +78,44 @@ const SOURCE_CHIP_STYLES: Record<
 > = {
   shopify: {
     label: "Shopify",
-    chipClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
-    dotClass: "bg-emerald-500",
+    chipClass: "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]",
+    dotClass: "bg-[#009639]",
   },
   woocommerce: {
     label: "WooCommerce",
-    chipClass: "bg-purple-50 text-purple-800 border-purple-200",
-    dotClass: "bg-purple-500",
+    chipClass: "bg-[#f0f3f8] text-gray-800 border-gray-300",
+    dotClass: "bg-gray-600",
   },
   custom_api: {
     label: "Custom API",
-    chipClass: "bg-indigo-50 text-indigo-800 border-indigo-200",
-    dotClass: "bg-indigo-500",
+    chipClass: "bg-gray-100 text-gray-800 border-gray-300",
+    dotClass: "bg-gray-800",
   },
   manual: {
     label: "Manual",
-    chipClass: "bg-slate-100 text-slate-700 border-slate-200",
-    dotClass: "bg-slate-500",
+    chipClass: "bg-gray-50 text-gray-600 border-gray-200",
+    dotClass: "bg-gray-400",
   },
 };
 
 const CHANNEL_BADGE_MAP: Record<string, { label: string; className: string }> = {
   custom_api: {
     label: "Custom API",
-    className: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    className: "bg-gray-100 text-gray-800 border-gray-300",
   },
   shopify: {
     label: "Shopify",
-    className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    className: "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]",
   },
   woocommerce: {
     label: "WooCommerce",
-    className: "bg-purple-50 text-purple-700 border-purple-200",
+    className: "bg-[#f0f3f8] text-gray-800 border-gray-300",
   },
   manual: {
     label: "Manual",
-    className: "bg-slate-50 text-slate-600 border-slate-200",
+    className: "bg-gray-50 text-gray-600 border-gray-200",
   },
 };
-
-const STAT_CARD_STYLES = {
-  blue: {
-    blob: "bg-blue-500/5",
-    iconWrap: "bg-blue-50 text-blue-600",
-  },
-  emerald: {
-    blob: "bg-emerald-500/5",
-    iconWrap: "bg-emerald-50 text-emerald-600",
-  },
-  amber: {
-    blob: "bg-amber-500/5",
-    iconWrap: "bg-amber-50 text-amber-600",
-  },
-} as const;
-
-const CHANNEL_CARD_TONES = {
-  purple: {
-    wrapper: "border-purple-100 bg-purple-50/30",
-    iconBg: "bg-purple-600 text-white",
-    tileBorder: "border-purple-100/80",
-    clockIcon: "text-purple-500",
-  },
-  emerald: {
-    wrapper: "border-emerald-100 bg-emerald-50/30",
-    iconBg: "bg-emerald-600 text-white",
-    tileBorder: "border-emerald-100/80",
-    clockIcon: "text-emerald-600",
-  },
-} as const;
 
 function getChannelBadge(product: Product): { label: string; className: string } {
   const source = product.externalSource?.trim().toLowerCase();
@@ -159,7 +123,7 @@ function getChannelBadge(product: Product): { label: string; className: string }
     return (
       CHANNEL_BADGE_MAP[source] ?? {
         label: product.externalSource as string,
-        className: "bg-slate-50 text-slate-700 border-slate-200",
+        className: "bg-gray-50 text-gray-700 border-gray-200",
       }
     );
   }
@@ -181,74 +145,60 @@ function formatSyncDateTime(value: string | null | undefined): string {
 
 /** Shared connection summary card used by WooCommerce and Shopify modal tabs. */
 function ChannelStatusCard({
-  icon: Icon,
   title,
   subtitle,
   connected,
-  tone,
   primaryLabel,
   primaryValue,
   productCount,
   lastSyncedAt,
 }: {
-  icon: typeof Globe;
   title: string;
   subtitle: string;
   connected: boolean;
-  tone: keyof typeof CHANNEL_CARD_TONES;
   primaryLabel: string;
   primaryValue: string;
   productCount: number;
   lastSyncedAt: string | null | undefined;
 }) {
-  const styles = CHANNEL_CARD_TONES[tone];
-
   return (
-    <div className={`rounded-2xl border p-5 space-y-4 ${styles.wrapper}`}>
+    <div className="rounded-xl border border-gray-200 bg-[#f5f6fa] p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className={`p-2.5 rounded-xl shadow-sm shrink-0 ${styles.iconBg}`}>
-            <Icon size={18} />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-gray-900">{title}</h3>
-            <p className="text-xs text-gray-500">{subtitle}</p>
-          </div>
+        <div>
+          <h3 className="text-base font-semibold text-gray-900">{title}</h3>
+          <p className="text-sm text-gray-500 mt-0.5">{subtitle}</p>
         </div>
         <span
-          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border w-fit ${
+          className={`inline-flex items-center px-3 py-1 rounded-md text-xs font-medium border w-fit ${
             connected
-              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-              : "bg-amber-50 text-amber-800 border-amber-200"
+              ? "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]"
+              : "bg-white text-gray-600 border-gray-200"
           }`}
         >
-          {connected ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
-          {connected ? "Connected" : "Not Connected"}
+          {connected ? "Connected" : "Not connected"}
         </span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className={`bg-white rounded-xl border p-3.5 ${styles.tileBorder}`}>
-          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-            {primaryLabel}
-          </p>
-          <p className="text-xs font-bold text-gray-900 mt-1 truncate" title={primaryValue}>
+        <div className="bg-white rounded-lg border border-gray-200/80 p-3.5">
+          <p className="text-xs font-medium text-gray-500">{primaryLabel}</p>
+          <p
+            className="text-sm font-semibold text-gray-900 mt-1 truncate"
+            title={primaryValue}
+          >
             {primaryValue}
           </p>
         </div>
-        <div className={`bg-white rounded-xl border p-3.5 ${styles.tileBorder}`}>
-          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-            Imported Products
+        <div className="bg-white rounded-lg border border-gray-200/80 p-3.5">
+          <p className="text-xs font-medium text-gray-500">Imported products</p>
+          <p className="text-lg font-bold text-gray-900 mt-0.5 tabular-nums">
+            {productCount}
           </p>
-          <p className="text-lg font-black text-gray-900 mt-0.5">{productCount}</p>
         </div>
-        <div className={`bg-white rounded-xl border p-3.5 ${styles.tileBorder}`}>
-          <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
-            Last Synced
-          </p>
-          <p className="text-xs font-bold text-gray-700 mt-1 inline-flex items-center gap-1.5">
-            <Clock size={12} className={`shrink-0 ${styles.clockIcon}`} />
-            <span>{formatSyncDateTime(lastSyncedAt)}</span>
+        <div className="bg-white rounded-lg border border-gray-200/80 p-3.5">
+          <p className="text-xs font-medium text-gray-500">Last synced</p>
+          <p className="text-sm font-medium text-gray-800 mt-1">
+            {formatSyncDateTime(lastSyncedAt)}
           </p>
         </div>
       </div>
@@ -715,45 +665,26 @@ export default function ProductListPage() {
   const modalTabs: {
     id: ImportModalTab;
     label: string;
-    icon: typeof KeyRound;
-    badge: string;
-    activeIconClass: string;
-    badgeClass: string;
-    ringClass: string;
+    isReady: boolean;
+    statusText: string;
   }[] = [
     {
       id: "custom_api",
-      label: "Custom API",
-      icon: KeyRound,
-      badge: `${activeQuickKeysCount} Keys`,
-      activeIconClass: "text-indigo-600",
-      badgeClass:
-        activeQuickKeysCount > 0
-          ? "bg-indigo-50 text-indigo-700"
-          : "bg-gray-200/80 text-gray-600",
-      ringClass: "focus-visible:ring-indigo-500",
+      label: "Custom Website API",
+      isReady: activeQuickKeysCount > 0,
+      statusText: activeQuickKeysCount > 0 ? `${activeQuickKeysCount} active` : "",
     },
     {
       id: "woocommerce",
       label: "WooCommerce",
-      icon: Globe,
-      badge: isWooConnected ? "Connected" : "Setup",
-      activeIconClass: "text-purple-600",
-      badgeClass: isWooConnected
-        ? "bg-emerald-50 text-emerald-700"
-        : "bg-gray-200/80 text-gray-600",
-      ringClass: "focus-visible:ring-purple-500",
+      isReady: isWooConnected,
+      statusText: isWooConnected ? "Connected" : "",
     },
     {
       id: "shopify",
       label: "Shopify",
-      icon: Store,
-      badge: isShopifyConnected ? "Connected" : "Setup",
-      activeIconClass: "text-emerald-600",
-      badgeClass: isShopifyConnected
-        ? "bg-emerald-50 text-emerald-700"
-        : "bg-gray-200/80 text-gray-600",
-      ringClass: "focus-visible:ring-emerald-500",
+      isReady: isShopifyConnected,
+      statusText: isShopifyConnected ? "Connected" : "",
     },
   ];
 
@@ -766,104 +697,96 @@ export default function ProductListPage() {
   };
 
   return (
-    <div className="p-2 sm:p-4 lg:p-6 max-w-[1600px] mx-auto w-full space-y-6 sm:space-y-8 animate-fadeIn">
-      {/* Header Section */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4 sm:gap-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1400px] mx-auto w-full space-y-6 pb-16">
+      {/* Header Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight">
-            Inventory <span className="text-[var(--brand-primary)]">Management</span>
-          </h1>
-          <p className="text-sm sm:text-base text-gray-500 mt-1.5 font-medium">
-            Manage, track and optimize your multi-channel product catalog.
+          <h2 className="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">
+            Product Catalog
+          </h2>
+          <p className="text-sm text-gray-500 mt-0.5">
+            Manage, filter, and sync your Gazaarabia product catalog.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
           <button
             type="button"
             onClick={openImportModal}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 hover:border-indigo-300 px-5 py-3.5 rounded-xl font-bold text-sm shadow-sm hover:shadow active:scale-95 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 hover:border-gray-400 font-semibold text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2"
           >
-            <UploadCloud size={18} />
+            <UploadCloud size={16} />
             <span>Import / Sync Store</span>
           </button>
           <button
             type="button"
             onClick={() => router.push("/seller/products/form")}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-[var(--brand-primary)] hover:bg-[#c32230] text-white px-6 py-3.5 rounded-xl font-bold text-sm shadow-md shadow-red-500/20 hover:shadow-lg hover:shadow-red-500/30 active:scale-95 transition-all duration-200 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] text-white font-semibold text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
           >
-            <Plus size={18} className="group-hover:rotate-90 transition-transform duration-300" />
+            <Plus size={16} />
             <span>Create Product</span>
           </button>
         </div>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-        {[
-          {
-            label: "Total Stock",
-            value: apiStats.totalStock,
-            icon: Package,
-            tone: "blue" as const,
-            suffix: " Units",
-          },
-          {
-            label: "Total Sold",
-            value: apiStats.totalSold,
-            icon: ShoppingBag,
-            tone: "emerald" as const,
-            suffix: " Items",
-          },
-          {
-            label: "Average Rating",
-            value: apiStats.averageRating,
-            icon: Star,
-            tone: "amber" as const,
-            suffix: " / 5.0",
-          },
-        ].map((stat, i) => {
-          const styles = STAT_CARD_STYLES[stat.tone];
-          return (
-            <div
-              key={i}
-              className="bg-white p-6 sm:p-7 rounded-3xl sm:rounded-[2rem] border border-gray-100 shadow-sm hover:shadow-md transition-shadow group relative overflow-hidden"
-            >
-              <div
-                className={`absolute top-0 right-0 w-24 h-24 -mr-8 -mt-8 ${styles.blob} rounded-full transition-transform group-hover:scale-150 duration-700`}
-              />
-              <div className="flex items-center gap-5 relative z-10">
-                <div
-                  className={`p-4 rounded-2xl ${styles.iconWrap} group-hover:scale-110 transition-transform duration-300`}
-                >
-                  <stat.icon size={26} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
-                    {stat.label}
-                  </p>
-                  <h3 className="text-2xl sm:text-3xl font-black text-gray-900 mt-1">
-                    {stat.value}
-                    <span className="text-sm font-bold text-gray-400 ml-1">
-                      {stat.suffix}
-                    </span>
-                  </h3>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      {/* Stats Row (Aligned with Seller Overview) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-800 tracking-tight">
+              Total stock
+            </h3>
+            <p className="text-2xl sm:text-3xl font-bold text-gray-950 tracking-tight mt-1.5 mb-1 tabular-nums">
+              {apiStats.totalStock}
+            </p>
+          </div>
+          <p className="text-xs text-gray-400 font-normal">
+            Available units across catalog
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-800 tracking-tight">
+              Total sold
+            </h3>
+            <p className="text-2xl sm:text-3xl font-bold text-gray-950 tracking-tight mt-1.5 mb-1 tabular-nums">
+              {apiStats.totalSold}
+            </p>
+          </div>
+          <p className="text-xs text-gray-400 font-normal">
+            Cumulative items purchased
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-800 tracking-tight">
+              Average rating
+            </h3>
+            <p className="text-2xl sm:text-3xl font-bold text-gray-950 tracking-tight mt-1.5 mb-1 tabular-nums">
+              {apiStats.totalReviews > 0 ? `${apiStats.averageRating} / 5.0` : "No ratings"}
+            </p>
+          </div>
+          <p className="text-xs text-gray-400 font-normal">
+            {apiStats.totalReviews > 0
+              ? `Based on ${apiStats.totalReviews} customer ${
+                  apiStats.totalReviews === 1 ? "review" : "reviews"
+                }`
+              : "Customer ratings appear here"}
+          </p>
+        </div>
       </div>
 
-      {/* Main Content Area */}
-      <div className="bg-white rounded-3xl sm:rounded-[2.5rem] border border-gray-100 shadow-sm overflow-hidden relative">
+      {/* Main Catalog Card */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden relative">
         {/* Toolbar */}
-        <div className="p-5 sm:p-7 border-b border-gray-100 space-y-5">
-          <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-4">
+        <div className="p-5 sm:p-6 border-b border-gray-100 space-y-4">
+          <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3.5">
             <div className="relative w-full md:w-96 group">
               <Search
-                size={18}
-                className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-[var(--brand-primary)] transition-colors pointer-events-none"
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-gray-700 transition-colors pointer-events-none"
               />
               <input
                 type="text"
@@ -874,7 +797,7 @@ export default function ProductListPage() {
                   setSearchTerm(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="no-focus-ring w-full bg-gray-50 border border-gray-200/80 rounded-2xl pl-11 pr-10 py-3.5 text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:bg-white focus:border-[var(--brand-primary)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]/25 transition-all"
+                className="no-focus-ring w-full h-10 bg-white border border-gray-300 rounded-lg pl-10 pr-9 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none transition-colors"
               />
               {searchTerm && (
                 <button
@@ -884,58 +807,52 @@ export default function ProductListPage() {
                     setCurrentPage(1);
                   }}
                   aria-label="Clear search"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                 >
                   <X size={14} />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 flex-wrap">
+            <div className="flex items-center justify-between md:justify-end gap-3 flex-wrap">
               <button
                 type="button"
                 aria-expanded={showFilters}
                 onClick={() => setShowFilters((prev) => !prev)}
-                className={`inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl font-bold text-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900/30 ${
+                className={`inline-flex items-center gap-2 h-10 px-4 rounded-lg font-semibold text-sm border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${
                   showFilters
-                    ? "bg-gray-900 text-white shadow-sm"
-                    : "bg-gray-50 text-gray-700 border border-gray-200/70 hover:bg-gray-100"
+                    ? "bg-[#f0f3f8] text-gray-900 border-gray-300"
+                    : "bg-white text-gray-800 border-gray-300 hover:bg-gray-50 hover:border-gray-400"
                 }`}
               >
-                <Filter size={16} />
+                <Filter size={15} />
                 <span>Filters</span>
                 {activeFilterCount > 0 && (
-                  <span
-                    className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-black ${
-                      showFilters
-                        ? "bg-white text-gray-900"
-                        : "bg-[var(--brand-primary)] text-white"
-                    }`}
-                  >
+                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-semibold bg-[var(--brand-primary)] text-white">
                     {activeFilterCount}
                   </span>
                 )}
                 <ChevronDown
-                  size={16}
-                  className={`transition-transform duration-300 ${
+                  size={15}
+                  className={`transition-transform duration-200 ${
                     showFilters ? "rotate-180" : ""
                   }`}
                 />
               </button>
-              <div className="hidden lg:block h-8 w-px bg-gray-100 mx-1" />
-              <div className="text-xs sm:text-sm text-gray-400 font-bold uppercase tracking-widest">
-                Showing {paginatedProducts.length} of {totalCount} Results
+              <div className="hidden lg:block h-6 w-px bg-gray-200" />
+              <div className="text-sm text-gray-500 tabular-nums">
+                Showing {paginatedProducts.length} of {totalCount} products
               </div>
             </div>
           </div>
 
           {/* Expanded Filters */}
           {showFilters && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 pt-5 border-t border-gray-100 animate-fadeIn">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-gray-100">
               <div className="space-y-1.5">
                 <label
                   htmlFor="filter-status"
-                  className="block text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1"
+                  className="block text-xs font-semibold text-gray-600"
                 >
                   Status
                 </label>
@@ -947,15 +864,15 @@ export default function ProductListPage() {
                       setStatusFilter(e.target.value);
                       setCurrentPage(1);
                     }}
-                    className="no-focus-ring w-full bg-gray-50 border border-gray-200/80 rounded-xl px-4 py-3 pr-10 text-sm font-bold text-gray-800 focus:bg-white focus:border-[var(--brand-primary)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]/25 appearance-none cursor-pointer transition-all"
+                    className="no-focus-ring w-full h-10 bg-white border border-gray-300 rounded-lg px-3.5 pr-9 text-sm text-gray-900 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none appearance-none cursor-pointer transition-colors"
                   >
                     <option value="all">All Statuses</option>
                     <option value="active">Live (Active)</option>
                     <option value="inactive">Draft (Inactive)</option>
                   </select>
                   <ChevronDown
-                    size={16}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                    size={15}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
                   />
                 </div>
               </div>
@@ -963,7 +880,7 @@ export default function ProductListPage() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="filter-category"
-                  className="block text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1"
+                  className="block text-xs font-semibold text-gray-600"
                 >
                   Category
                 </label>
@@ -975,7 +892,7 @@ export default function ProductListPage() {
                       setCategoryFilter(e.target.value);
                       setCurrentPage(1);
                     }}
-                    className="no-focus-ring w-full bg-gray-50 border border-gray-200/80 rounded-xl px-4 py-3 pr-10 text-sm font-bold text-gray-800 focus:bg-white focus:border-[var(--brand-primary)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]/25 appearance-none cursor-pointer transition-all"
+                    className="no-focus-ring w-full h-10 bg-white border border-gray-300 rounded-lg px-3.5 pr-9 text-sm text-gray-900 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none appearance-none cursor-pointer transition-colors"
                   >
                     <option value="all">All Categories</option>
                     {categories.map((cat) => (
@@ -985,8 +902,8 @@ export default function ProductListPage() {
                     ))}
                   </select>
                   <ChevronDown
-                    size={16}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                    size={15}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
                   />
                 </div>
               </div>
@@ -994,7 +911,7 @@ export default function ProductListPage() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="filter-source"
-                  className="block text-[10px] font-black uppercase tracking-widest text-gray-400 ml-1"
+                  className="block text-xs font-semibold text-gray-600"
                 >
                   Channel / Source
                 </label>
@@ -1003,7 +920,7 @@ export default function ProductListPage() {
                     id="filter-source"
                     value={sourceFilter}
                     onChange={(e) => updateSourceFilter(e.target.value as SourceFilter)}
-                    className="no-focus-ring w-full bg-gray-50 border border-gray-200/80 rounded-xl px-4 py-3 pr-10 text-sm font-bold text-gray-800 focus:bg-white focus:border-[var(--brand-primary)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]/25 appearance-none cursor-pointer transition-all"
+                    className="no-focus-ring w-full h-10 bg-white border border-gray-300 rounded-lg px-3.5 pr-9 text-sm text-gray-900 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none appearance-none cursor-pointer transition-colors"
                   >
                     {SOURCE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1012,8 +929,8 @@ export default function ProductListPage() {
                     ))}
                   </select>
                   <ChevronDown
-                    size={16}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                    size={15}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
                   />
                 </div>
               </div>
@@ -1023,7 +940,7 @@ export default function ProductListPage() {
                   type="button"
                   onClick={clearAllFilters}
                   disabled={!hasActiveFilters && !searchTerm}
-                  className="px-4 py-3 rounded-xl text-sm font-bold text-gray-500 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="h-10 px-4 rounded-lg text-sm font-medium text-gray-600 hover:text-[var(--brand-primary)] hover:bg-rose-50 disabled:opacity-40 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                 >
                   Clear all filters
                 </button>
@@ -1037,8 +954,8 @@ export default function ProductListPage() {
               className="flex flex-wrap items-center gap-2 pt-1"
               aria-label="Active filters"
             >
-              <span className="text-[11px] font-black uppercase tracking-wider text-gray-400 mr-1">
-                Active Filters:
+              <span className="text-xs font-semibold text-gray-500 mr-1">
+                Active filters:
               </span>
 
               {sourceFilter !== "all" && (
@@ -1046,10 +963,10 @@ export default function ProductListPage() {
                   type="button"
                   onClick={() => updateSourceFilter("all")}
                   aria-label={`Clear channel filter ${SOURCE_CHIP_STYLES[sourceFilter].label}`}
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-all hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${SOURCE_CHIP_STYLES[sourceFilter].chipClass}`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${SOURCE_CHIP_STYLES[sourceFilter].chipClass}`}
                 >
                   <span
-                    className={`w-2 h-2 rounded-full ${SOURCE_CHIP_STYLES[sourceFilter].dotClass}`}
+                    className={`w-1.5 h-1.5 rounded-full ${SOURCE_CHIP_STYLES[sourceFilter].dotClass}`}
                   />
                   <span>Channel: {SOURCE_CHIP_STYLES[sourceFilter].label}</span>
                   <X size={13} />
@@ -1064,7 +981,7 @@ export default function ProductListPage() {
                     setCurrentPage(1);
                   }}
                   aria-label="Clear status filter"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                 >
                   <span>
                     Status: {statusFilter === "active" ? "Live (Active)" : "Draft (Inactive)"}
@@ -1081,7 +998,7 @@ export default function ProductListPage() {
                     setCurrentPage(1);
                   }}
                   aria-label="Clear category filter"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                 >
                   <span>Category: {selectedCategoryName}</span>
                   <X size={13} />
@@ -1092,7 +1009,7 @@ export default function ProductListPage() {
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="text-xs font-bold text-rose-600 hover:text-rose-700 px-2.5 py-1 rounded-lg hover:bg-rose-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="text-xs font-semibold text-gray-600 hover:text-[var(--brand-primary)] px-2 py-1 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                 >
                   Clear all
                 </button>
@@ -1102,37 +1019,38 @@ export default function ProductListPage() {
 
           {/* Bulk Actions Bar */}
           {selectedIds.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-[var(--brand-primary)] text-white px-4 sm:px-6 py-4 rounded-2xl animate-slideUp gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-black text-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-[#f0f3f8] border border-gray-200 text-gray-900 px-4 py-3 rounded-xl gap-3">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-full bg-[var(--brand-primary)] text-white font-semibold text-xs tabular-nums">
                   {selectedIds.length}
-                </div>
-                <span className="font-bold text-sm">Products Selected</span>
+                </span>
+                <span className="font-semibold text-sm">
+                  {selectedIds.length === 1 ? "Product selected" : "Products selected"}
+                </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   disabled={isBulkUpdating}
                   onClick={() => handleBulkStatusUpdate(true)}
-                  className="px-5 py-2 bg-white text-[var(--brand-primary)] rounded-xl font-bold text-sm hover:bg-gray-50 transition-all disabled:opacity-50 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="px-4 py-1.5 bg-[#009639] hover:bg-[#007a2d] text-white rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#009639]"
                 >
-                  <CheckCircle size={16} />
+                  <CheckCircle size={15} />
                   Activate
                 </button>
                 <button
                   type="button"
                   disabled={isBulkUpdating}
                   onClick={() => handleBulkStatusUpdate(false)}
-                  className="px-5 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl font-bold text-sm transition-all disabled:opacity-50 flex items-center gap-2 border border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="px-4 py-1.5 bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 rounded-lg font-semibold text-sm transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                 >
-                  <XCircle size={16} />
+                  <XCircle size={15} />
                   Deactivate
                 </button>
-                <div className="hidden sm:block w-px h-6 bg-white/20 mx-1" />
                 <button
                   type="button"
                   onClick={() => setSelectedIds([])}
-                  className="text-white/80 hover:text-white font-bold text-sm px-2 py-1 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="text-gray-600 hover:text-gray-900 font-medium text-sm px-2.5 py-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                 >
                   Cancel
                 </button>
@@ -1143,10 +1061,10 @@ export default function ProductListPage() {
 
         {/* Table Container */}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px] whitespace-nowrap text-left border-collapse">
+          <table className="w-full min-w-[960px] whitespace-nowrap text-left border-collapse">
             <thead>
-              <tr className="bg-gray-50/50">
-                <th className="py-5 px-6 sm:px-8 w-12">
+              <tr className="bg-[#f0f3f8] text-xs font-semibold text-gray-500">
+                <th className="py-3 px-5 w-12">
                   <button
                     type="button"
                     role="checkbox"
@@ -1156,48 +1074,34 @@ export default function ProductListPage() {
                     }
                     aria-label="Select all products on this page"
                     onClick={handleSelectAll}
-                    className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-1 ${
+                    className={`w-5 h-5 rounded border flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-1 ${
                       selectedIds.length === paginatedProducts.length &&
                       paginatedProducts.length > 0
                         ? "bg-[var(--brand-primary)] border-[var(--brand-primary)]"
-                        : "border-gray-200 hover:border-[var(--brand-primary)]"
+                        : "bg-white border-gray-300 hover:border-gray-500"
                     }`}
                   >
                     {selectedIds.length === paginatedProducts.length &&
                       paginatedProducts.length > 0 && (
-                        <Check size={14} className="text-white" />
+                        <Check size={13} className="text-white" />
                       )}
                   </button>
                 </th>
-                <th className="py-5 px-6 sm:px-8 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
-                  Product Info
-                </th>
-                <th className="py-5 px-6 sm:px-8 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
-                  Brand &amp; Category
-                </th>
-                <th className="py-5 px-6 sm:px-8 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
-                  Inventory Details
-                </th>
-                <th className="py-5 px-6 sm:px-8 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
-                  Pricing
-                </th>
-                <th className="py-5 px-6 sm:px-8 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 text-center">
-                  Status
-                </th>
-                <th className="py-5 px-6 sm:px-8 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 text-right">
-                  Actions
-                </th>
+                <th className="py-3 px-5">Product</th>
+                <th className="py-3 px-5">Brand &amp; Category</th>
+                <th className="py-3 px-5">Inventory</th>
+                <th className="py-3 px-5">Price</th>
+                <th className="py-3 px-5 text-center">Status</th>
+                <th className="py-3 px-5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
+            <tbody className="divide-y divide-gray-100 text-sm">
               {loading && !initialLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-32 text-center">
-                    <div className="flex flex-col items-center gap-4">
-                      <div className="w-12 h-12 border-4 border-[var(--brand-primary)]/20 border-t-[var(--brand-primary)] rounded-full animate-spin" />
-                      <p className="text-sm font-bold text-gray-400 uppercase tracking-widest animate-pulse">
-                        Syncing Inventory...
-                      </p>
+                  <td colSpan={7} className="py-20 text-center">
+                    <div className="flex flex-col items-center gap-3">
+                      <RefreshCw size={22} className="text-gray-400 animate-spin" />
+                      <p className="text-sm text-gray-500">Loading products...</p>
                     </div>
                   </td>
                 </tr>
@@ -1207,31 +1111,31 @@ export default function ProductListPage() {
                   return (
                     <tr
                       key={p.id}
-                      className={`group hover:bg-gray-50/50 transition-all duration-300 ${
-                        selectedIds.includes(p.id) ? "bg-gray-50/80" : ""
+                      className={`hover:bg-gray-50/60 transition-colors ${
+                        selectedIds.includes(p.id) ? "bg-[#f5f6fa]" : ""
                       }`}
                     >
-                      <td className="py-5 px-6 sm:px-8">
+                      <td className="py-4 px-5">
                         <button
                           type="button"
                           role="checkbox"
                           aria-checked={selectedIds.includes(p.id)}
                           aria-label={`Select ${p.title}`}
                           onClick={() => handleSelectOne(p.id)}
-                          className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-1 ${
+                          className={`w-5 h-5 rounded border flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-1 ${
                             selectedIds.includes(p.id)
                               ? "bg-[var(--brand-primary)] border-[var(--brand-primary)]"
-                              : "border-gray-200 hover:border-[var(--brand-primary)]"
+                              : "bg-white border-gray-300 hover:border-gray-500"
                           }`}
                         >
                           {selectedIds.includes(p.id) && (
-                            <Check size={14} className="text-white" />
+                            <Check size={13} className="text-white" />
                           )}
                         </button>
                       </td>
-                      <td className="py-5 px-6 sm:px-8">
-                        <div className="flex items-center gap-5">
-                          <div className="relative w-16 h-16 rounded-2xl overflow-hidden bg-gray-100 border border-gray-100 flex-shrink-0 group-hover:scale-105 transition-transform">
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-4">
+                          <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-gray-100 border border-gray-100 flex-shrink-0">
                             {p.productimage?.[0]?.url ? (
                               <img
                                 src={p.productimage[0].url}
@@ -1240,33 +1144,29 @@ export default function ProductListPage() {
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-gray-300">
-                                <Package size={24} />
+                                <Package size={20} />
                               </div>
                             )}
                           </div>
-                          <div>
-                            <p className="font-black text-gray-900 text-base sm:text-lg line-clamp-1">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-gray-900 text-sm line-clamp-1">
                               {p.title}
                             </p>
-                            <div className="flex items-center gap-2.5 mt-1 flex-wrap">
-                              <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">
-                                ID: #{p.id}
-                              </p>
-                              <div className="flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-md">
-                                <Star
-                                  size={10}
-                                  fill="currentColor"
-                                  className="text-amber-500"
-                                />
-                                <span className="text-[10px] font-black text-amber-700">
-                                  {p.averageRating}
+                            <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-gray-500">
+                              <span className="tabular-nums">#{p.id}</span>
+                              {p.totalReviews > 0 && (
+                                <span className="inline-flex items-center gap-1 text-gray-600">
+                                  <Star
+                                    size={11}
+                                    fill="currentColor"
+                                    className="text-amber-500"
+                                  />
+                                  <span className="font-medium">{p.averageRating}</span>
+                                  <span className="text-gray-400">({p.totalReviews})</span>
                                 </span>
-                                <span className="text-[8px] font-bold text-amber-400">
-                                  ({p.totalReviews})
-                                </span>
-                              </div>
+                              )}
                               <span
-                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${channelBadge.className}`}
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${channelBadge.className}`}
                               >
                                 {channelBadge.label}
                               </span>
@@ -1274,99 +1174,57 @@ export default function ProductListPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="py-5 px-6 sm:px-8">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center gap-2 text-gray-700">
-                            <Tag size={12} className="text-blue-400" />
-                            <span className="text-[10px] font-black uppercase tracking-wider">
-                              {p.brand?.name || "No Brand"}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-gray-500">
-                            <AlertCircle size={12} className="text-gray-300" />
-                            <span className="text-[10px] font-bold uppercase tracking-tight">
-                              {p.categories?.name || p.category?.name || "General"}
-                            </span>
-                          </div>
-                        </div>
+                      <td className="py-4 px-5">
+                        <p className="text-sm font-medium text-gray-800">
+                          {p.brand?.name || "No brand"}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {p.categories?.name || p.category?.name || "General"}
+                        </p>
                       </td>
-                      <td className="py-5 px-6 sm:px-8">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-4 bg-blue-50/50 px-3 py-1.5 rounded-xl border border-blue-50">
-                            <div className="flex items-center gap-2">
-                              <Package size={14} className="text-blue-500" />
-                              <span className="text-[10px] font-black text-blue-900 uppercase tracking-wider">
-                                Stock
-                              </span>
-                            </div>
-                            <span className="text-sm font-black text-blue-600">
-                              {p.totalStock}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-4 bg-emerald-50/50 px-3 py-1.5 rounded-xl border border-emerald-50">
-                            <div className="flex items-center gap-2">
-                              <ShoppingBag size={14} className="text-emerald-500" />
-                              <span className="text-[10px] font-black text-emerald-900 uppercase tracking-wider">
-                                Sold
-                              </span>
-                            </div>
-                            <span className="text-sm font-black text-emerald-600">
-                              {p.totalSold}
-                            </span>
-                          </div>
-                        </div>
+                      <td className="py-4 px-5">
+                        <p className="text-sm font-medium text-gray-900 tabular-nums">
+                          {p.totalStock} in stock
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
+                          {p.totalSold} sold
+                        </p>
                       </td>
-                      <td className="py-5 px-6 sm:px-8">
-                        <div className="flex flex-col">
-                          <span className="text-xl font-black text-gray-900">
-                            {formatGBP(p.sellingPrice)}
-                          </span>
-                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
-                            Base Price
-                          </span>
-                        </div>
+                      <td className="py-4 px-5">
+                        <p className="text-sm sm:text-base font-semibold text-gray-900 tabular-nums">
+                          {formatGBP(p.sellingPrice)}
+                        </p>
                       </td>
-                      <td className="py-5 px-6 sm:px-8 text-center">
+                      <td className="py-4 px-5 text-center">
                         <span
-                          className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest border transition-colors ${
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border ${
                             p.active
-                              ? "bg-emerald-50 text-emerald-600 border-emerald-100"
-                              : "bg-rose-50 text-rose-600 border-rose-100"
+                              ? "bg-[#eaf5ea] text-[#1e7e34] border-[#c8e6c9]"
+                              : "bg-rose-50 text-rose-700 border-rose-200"
                           }`}
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              p.active ? "bg-emerald-500" : "bg-rose-500"
-                            } animate-pulse`}
-                          />
                           {p.active ? "Live" : "Draft"}
                         </span>
                       </td>
-                      <td className="py-5 px-6 sm:px-8">
-                        <div className="flex justify-end gap-2.5">
+                      <td className="py-4 px-5">
+                        <div className="flex justify-end gap-2">
                           <button
                             type="button"
                             onClick={() => handleEdit(p.id)}
                             aria-label={`Edit ${p.title}`}
-                            className="p-3 rounded-2xl bg-white border border-gray-100 text-gray-400 hover:text-[var(--brand-secondary)] hover:border-[var(--brand-secondary)]/30 hover:shadow-lg hover:shadow-[var(--brand-secondary)]/5 transition-all active:scale-95 group/btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-secondary)]"
+                            className="p-2 rounded-lg bg-white border border-gray-200 text-gray-500 hover:text-gray-900 hover:border-gray-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                             title="Edit Product"
                           >
-                            <Pencil
-                              size={18}
-                              className="group-hover/btn:scale-110 transition-transform"
-                            />
+                            <Pencil size={16} />
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDelete(p.id)}
                             aria-label={`Delete ${p.title}`}
-                            className="p-3 rounded-2xl bg-white border border-gray-100 text-gray-400 hover:text-rose-500 hover:border-rose-100 hover:shadow-lg hover:shadow-rose-500/5 transition-all active:scale-95 group/btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                            className="p-2 rounded-lg bg-white border border-gray-200 text-gray-500 hover:text-rose-600 hover:border-rose-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                             title="Delete Product"
                           >
-                            <Trash2
-                              size={18}
-                              className="group-hover/btn:scale-110 transition-transform"
-                            />
+                            <Trash2 size={16} />
                           </button>
                         </div>
                       </td>
@@ -1375,16 +1233,16 @@ export default function ProductListPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={7} className="py-24 px-6 text-center">
-                    <div className="flex flex-col items-center gap-5 max-w-sm mx-auto">
-                      <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center text-gray-300">
-                        <ShoppingBag size={40} />
+                  <td colSpan={7} className="py-20 px-6 text-center">
+                    <div className="flex flex-col items-center gap-4 max-w-sm mx-auto">
+                      <div className="w-14 h-14 bg-[#f5f6fa] rounded-full flex items-center justify-center text-gray-400">
+                        <ShoppingBag size={26} />
                       </div>
                       <div>
-                        <h3 className="text-xl font-black text-gray-900">
-                          Inventory Empty
+                        <h3 className="text-base font-semibold text-gray-900">
+                          No products found
                         </h3>
-                        <p className="text-sm text-gray-400 font-medium mt-1.5">
+                        <p className="text-sm text-gray-500 mt-1">
                           No products match your current filters or you haven&apos;t added any yet.
                         </p>
                       </div>
@@ -1392,7 +1250,7 @@ export default function ProductListPage() {
                         <button
                           type="button"
                           onClick={clearAllFilters}
-                          className="px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2"
+                          className="px-4 py-2 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                         >
                           Clear Filters
                         </button>
@@ -1407,7 +1265,7 @@ export default function ProductListPage() {
 
         {/* Footer Pagination */}
         {!initialLoading && products.length > 0 && (
-          <div className="p-5 sm:p-7 bg-gray-50/30 border-t border-gray-50">
+          <div className="p-5 sm:p-6 bg-[#f5f6fa]/60 border-t border-gray-100">
             <Pagination
               currentPage={currentPage}
               totalPages={totalPages}
@@ -1432,454 +1290,442 @@ export default function ProductListPage() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="import-sync-modal-title"
-              className="bg-white rounded-3xl border border-gray-100 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-fadeIn"
+              className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-5 sm:px-6 py-4 sm:py-5 border-b border-gray-100 bg-gray-50/80 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-indigo-600 text-white shadow-md shadow-indigo-200 shrink-0">
-                  <UploadCloud size={20} />
-                </div>
+              {/* Modal Header */}
+              <div className="flex items-start justify-between px-6 py-4 border-b border-gray-100 bg-white shrink-0 gap-4">
                 <div>
                   <h2
                     id="import-sync-modal-title"
-                    className="text-base sm:text-lg font-black text-gray-900"
+                    className="text-base sm:text-lg font-semibold text-gray-900"
                   >
                     Import &amp; Sync Store
                   </h2>
-                  <p className="text-xs text-gray-500 font-medium">
-                    Push products via Custom Website API or sync WooCommerce &amp; Shopify catalogs
+                  <p className="text-sm text-gray-500 mt-0.5">
+                    Push products via Custom Website API or sync WooCommerce &amp; Shopify catalogs.
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(false)}
+                  className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                  aria-label="Close modal"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowImportModal(false)}
-                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                aria-label="Close modal"
-              >
-                <X size={20} />
-              </button>
-            </div>
 
-            {/* Modal Body */}
-            <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
-              {modalLoading ? (
-                <div className="py-16 flex flex-col items-center justify-center gap-3 text-center">
-                  <RefreshCw size={28} className="text-indigo-600 animate-spin" />
-                  <p className="text-sm font-bold text-gray-700">
-                    Loading channel connections &amp; API keys...
-                  </p>
-                  <p className="text-xs text-gray-400">
-                    Checking Shopify, WooCommerce, and Custom API status
-                  </p>
-                </div>
-              ) : (
-                <>
-                  {modalLoadError && (
-                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <AlertCircle size={16} className="shrink-0" />
-                        <span>{modalLoadError}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => loadImportModalData()}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100/60 font-bold shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
-
-                  {/* 3 Channel Tabs */}
-                  <div
-                    role="tablist"
-                    aria-label="Store import channels"
-                    className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 bg-gray-100 rounded-2xl"
-                  >
-                    {modalTabs.map((tab, idx) => {
-                      const isActive = modalTab === tab.id;
-                      const TabIcon = tab.icon;
-                      return (
-                        <button
-                          key={tab.id}
-                          id={`import-tab-${tab.id}`}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          aria-controls={`import-tabpanel-${tab.id}`}
-                          onClick={() => setModalTab(tab.id)}
-                          onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                          className={`flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 ${tab.ringClass} ${
-                            isActive
-                              ? "bg-white text-gray-900 shadow-sm"
-                              : "text-gray-600 hover:text-gray-900"
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-2">
-                            <TabIcon
-                              size={15}
-                              className={isActive ? tab.activeIconClass : "text-gray-400"}
-                            />
-                            {tab.label}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tab.badgeClass}`}
-                          >
-                            {tab.badge}
-                          </span>
-                        </button>
-                      );
-                    })}
+              {/* Modal Body */}
+              <div className="p-6 space-y-5 overflow-y-auto flex-1">
+                {modalLoading ? (
+                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-center">
+                    <RefreshCw size={24} className="text-gray-400 animate-spin" />
+                    <p className="text-sm font-medium text-gray-700">
+                      Loading channel connections &amp; API keys...
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      Checking Shopify, WooCommerce, and Custom Website API status
+                    </p>
                   </div>
+                ) : (
+                  <>
+                    {modalLoadError && (
+                      <div
+                        role="alert"
+                        className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2">
+                          <AlertCircle size={16} className="shrink-0" />
+                          <span>{modalLoadError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => loadImportModalData()}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-100/60 font-semibold text-xs shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
 
-                  {/* Tab 1: Custom Website API */}
-                  {modalTab === "custom_api" && (
+                    {/* 3 Channel Underline Tabs */}
                     <div
-                      id="import-tabpanel-custom_api"
-                      role="tabpanel"
-                      aria-labelledby="import-tab-custom_api"
-                      className="space-y-5 animate-fadeIn"
+                      role="tablist"
+                      aria-label="Store import channels"
+                      className="flex items-center gap-6 border-b border-gray-200 overflow-x-auto no-scrollbar"
                     >
-                      <div className="rounded-2xl border border-gray-200 bg-gray-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-sm font-bold text-gray-900">
-                              Custom Website API
-                            </h3>
-                            {storeStatus && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-gray-700 border border-gray-200">
-                                {storeStatus.customApi.productCount} Synced Products
+                      {modalTabs.map((tab, idx) => {
+                        const isActive = modalTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            id={`import-tab-${tab.id}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            aria-controls={`import-tabpanel-${tab.id}`}
+                            onClick={() => setModalTab(tab.id)}
+                            onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                            className={`pb-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 rounded-t ${
+                              isActive
+                                ? "text-gray-900 font-semibold border-b-2 border-[var(--brand-primary)] -mb-[1px]"
+                                : "text-gray-500 hover:text-gray-800 font-medium border-b-2 border-transparent -mb-[1px]"
+                            }`}
+                          >
+                            <span>{tab.label}</span>
+                            {tab.isReady && tab.statusText && (
+                              <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-[#eaf5ea] text-[#1e7e34] border border-[#c8e6c9]">
+                                {tab.statusText}
                               </span>
                             )}
-                          </div>
-                          <p className="text-xs text-gray-500">
-                            Push products directly from your custom website, Laravel, Node.js, or ERP using{" "}
-                            <code className="font-mono text-gray-700">X-API-Key</code>.
-                          </p>
-                        </div>
-                        <Link
-                          href="/seller/integrations?tab=custom_api"
-                          onClick={() => setShowImportModal(false)}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                        >
-                          <KeyRound size={14} />
-                          Manage All Keys
-                        </Link>
-                      </div>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                      {/* Quick API Key Generator */}
-                      <div className="rounded-2xl border border-indigo-100 bg-indigo-50/30 p-4 sm:p-5 space-y-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <KeyRound size={16} className="text-indigo-600" />
-                            <h3 className="text-sm font-bold text-gray-900">
+                    {/* Tab 1: Custom Website API */}
+                    {modalTab === "custom_api" && (
+                      <div
+                        id="import-tabpanel-custom_api"
+                        role="tabpanel"
+                        aria-labelledby="import-tab-custom_api"
+                        className="space-y-5"
+                      >
+                        <div className="rounded-xl border border-gray-200 bg-[#f5f6fa] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="text-sm font-semibold text-gray-900">
+                                Custom Website API
+                              </h3>
+                              {storeStatus && (
+                                <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-white text-gray-700 border border-gray-200">
+                                  {storeStatus.customApi.productCount} synced
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-sm text-gray-500">
+                              Push products directly from your custom website, Laravel, Node.js, or ERP using{" "}
+                              <span className="font-medium text-gray-800">X-API-Key</span>.
+                            </p>
+                          </div>
+                          <Link
+                            href="/seller/integrations?tab=custom_api"
+                            onClick={() => setShowImportModal(false)}
+                            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 text-xs font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                          >
+                            <KeyRound size={14} />
+                            Manage All Keys
+                          </Link>
+                        </div>
+
+                        {/* Quick API Key Generator */}
+                        <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-gray-900">
                               Quick Generate API Key
                             </h3>
+                            <span className="text-xs text-gray-500 tabular-nums">
+                              {activeQuickKeysCount} of 10 active
+                            </span>
                           </div>
-                          <span className="text-[11px] font-bold text-indigo-700 bg-white px-2.5 py-0.5 rounded-full border border-indigo-100">
-                            {activeQuickKeysCount} / 10 Active
-                          </span>
+
+                          {quickKeyError && (
+                            <div
+                              role="alert"
+                              className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center gap-2"
+                            >
+                              <AlertCircle size={15} className="shrink-0" />
+                              <span className="flex-1">{quickKeyError}</span>
+                            </div>
+                          )}
+
+                          {quickRawKey && (
+                            <div className="rounded-xl border border-[#c8e6c9] bg-[#eaf5ea]/60 p-4 space-y-3">
+                              <div className="flex items-start gap-2.5">
+                                <CheckCircle2
+                                  size={16}
+                                  className="text-[#009639] shrink-0 mt-0.5"
+                                />
+                                <p className="text-sm font-medium text-gray-900">
+                                  Copy this secret key now — for security, it will only be shown once.
+                                </p>
+                              </div>
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <code className="flex-1 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs sm:text-sm font-mono text-gray-900 break-all select-all">
+                                  {quickRawKey}
+                                </code>
+                                <button
+                                  type="button"
+                                  onClick={() => handleModalCopy(quickRawKey, "modalRawKey")}
+                                  className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                                >
+                                  {modalCopied === "modalRawKey" ? (
+                                    <Check size={14} className="text-[#009639]" />
+                                  ) : (
+                                    <Copy size={14} />
+                                  )}
+                                  {modalCopied === "modalRawKey" ? "Copied" : "Copy Key"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          <form
+                            onSubmit={handleQuickCreateKey}
+                            className="flex flex-col sm:flex-row gap-2.5"
+                          >
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={quickKeyName}
+                              onChange={(e) => setQuickKeyName(e.target.value)}
+                              placeholder="Key label, e.g. My Website Sync"
+                              aria-label="Quick API Key Name"
+                              className="no-focus-ring flex-1 h-10 bg-white border border-gray-300 rounded-lg px-3.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 outline-none transition-colors"
+                            />
+                            <button
+                              type="submit"
+                              disabled={quickCreatingKey || activeQuickKeysCount >= 10}
+                              className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] disabled:opacity-50 text-white text-sm font-semibold shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-1"
+                            >
+                              {quickCreatingKey ? (
+                                <RefreshCw size={14} className="animate-spin" />
+                              ) : (
+                                <Plus size={14} />
+                              )}
+                              {quickCreatingKey ? "Generating..." : "Generate Key"}
+                            </button>
+                          </form>
                         </div>
 
-                        {quickKeyError && (
-                          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-                            <AlertCircle size={15} className="shrink-0" />
-                            <span className="flex-1">{quickKeyError}</span>
-                          </div>
-                        )}
-
-                        {quickRawKey && (
-                          <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-4 space-y-3">
-                            <div className="flex items-start gap-2.5">
-                              <AlertTriangle
-                                size={16}
-                                className="text-amber-600 shrink-0 mt-0.5"
+                        {/* Endpoint & Sample Request */}
+                        <div className="space-y-3">
+                          <div className="space-y-1.5">
+                            <label
+                              htmlFor="custom-api-endpoint"
+                              className="block text-xs font-semibold text-gray-600"
+                            >
+                              Inbound Upsert Endpoint (POST)
+                            </label>
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                              <input
+                                id="custom-api-endpoint"
+                                readOnly
+                                value={customApiEndpoint}
+                                aria-label="Custom API Endpoint"
+                                className="no-focus-ring flex-1 h-10 bg-[#f5f6fa] border border-gray-200 rounded-lg px-3.5 text-xs sm:text-sm font-mono text-gray-800 outline-none"
                               />
-                              <p className="text-xs font-semibold text-amber-900">
-                                Save this secret key now — for security, it will never be shown again.
-                              </p>
-                            </div>
-                            <div className="flex flex-col sm:flex-row gap-2">
-                              <code className="flex-1 bg-white border border-amber-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-900 break-all select-all">
-                                {quickRawKey}
-                              </code>
                               <button
                                 type="button"
-                                onClick={() => handleModalCopy(quickRawKey, "modalRawKey")}
-                                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-1"
+                                onClick={() =>
+                                  handleModalCopy(customApiEndpoint, "modalEndpoint")
+                                }
+                                className="inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-medium shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
                               >
-                                {modalCopied === "modalRawKey" ? (
-                                  <Check size={14} />
+                                {modalCopied === "modalEndpoint" ? (
+                                  <Check size={14} className="text-[#009639]" />
                                 ) : (
                                   <Copy size={14} />
                                 )}
-                                {modalCopied === "modalRawKey" ? "Copied!" : "Copy Key"}
+                                {modalCopied === "modalEndpoint" ? "Copied" : "Copy URL"}
                               </button>
                             </div>
                           </div>
+
+                          <div className="rounded-xl border border-gray-200 bg-[#f8f9fb] overflow-hidden">
+                            <div className="px-4 py-2.5 bg-[#f0f3f8] border-b border-gray-200 flex items-center justify-between gap-2 flex-wrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setSnippetTab("curl")}
+                                  className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${
+                                    snippetTab === "curl"
+                                      ? "bg-white text-gray-900 shadow-sm border border-gray-200"
+                                      : "text-gray-600 hover:text-gray-900"
+                                  }`}
+                                >
+                                  cURL
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSnippetTab("json")}
+                                  className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${
+                                    snippetTab === "json"
+                                      ? "bg-white text-gray-900 shadow-sm border border-gray-200"
+                                      : "text-gray-600 hover:text-gray-900"
+                                  }`}
+                                >
+                                  JSON Payload
+                                </button>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleModalCopy(
+                                    snippetTab === "curl"
+                                      ? sampleCurlSnippet
+                                      : sampleJsonSnippet,
+                                    "modalSnippet"
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-gray-300 hover:bg-gray-50 text-xs font-semibold text-gray-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                              >
+                                {modalCopied === "modalSnippet" ? (
+                                  <Check size={13} className="text-[#009639]" />
+                                ) : (
+                                  <Copy size={13} />
+                                )}
+                                {modalCopied === "modalSnippet"
+                                  ? "Copied"
+                                  : `Copy ${snippetTab === "curl" ? "cURL" : "JSON"}`}
+                              </button>
+                            </div>
+
+                            <pre className="p-4 text-[13px] leading-6 font-mono text-gray-800 overflow-x-auto max-h-56">
+                              <code>
+                                {snippetTab === "curl"
+                                  ? sampleCurlSnippet
+                                  : sampleJsonSnippet}
+                              </code>
+                            </pre>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tab 2: WooCommerce */}
+                    {modalTab === "woocommerce" && (
+                      <div
+                        id="import-tabpanel-woocommerce"
+                        role="tabpanel"
+                        aria-labelledby="import-tab-woocommerce"
+                        className="space-y-5"
+                      >
+                        <ChannelStatusCard
+                          title="WooCommerce Store Sync"
+                          subtitle="Pull products, GBP pricing, stock, and imagery from WordPress."
+                          connected={isWooConnected}
+                          primaryLabel="Store URL"
+                          primaryValue={storeStatus?.woocommerce?.siteUrl || "Not configured"}
+                          productCount={storeStatus?.woocommerce?.productCount ?? 0}
+                          lastSyncedAt={storeStatus?.woocommerce?.lastSyncedAt}
+                        />
+
+                        {wooSyncFeedback && (
+                          <div
+                            role={wooSyncFeedback.type === "error" ? "alert" : "status"}
+                            className={`p-3.5 rounded-xl border text-sm font-medium flex items-center gap-2.5 ${
+                              wooSyncFeedback.type === "error"
+                                ? "bg-rose-50 border-rose-200 text-rose-700"
+                                : "bg-[#eaf5ea] border-[#c8e6c9] text-[#1e7e34]"
+                            }`}
+                          >
+                            {wooSyncFeedback.type === "error" ? (
+                              <AlertCircle size={16} className="shrink-0" />
+                            ) : (
+                              <CheckCircle2 size={16} className="shrink-0" />
+                            )}
+                            <span>{wooSyncFeedback.text}</span>
+                          </div>
                         )}
 
-                        <form
-                          onSubmit={handleQuickCreateKey}
-                          className="flex flex-col sm:flex-row gap-2.5"
-                        >
-                          <input
-                            type="text"
-                            maxLength={80}
-                            value={quickKeyName}
-                            onChange={(e) => setQuickKeyName(e.target.value)}
-                            placeholder="Key label (e.g. My Website Sync)"
-                            aria-label="Quick API Key Name"
-                            className="no-focus-ring flex-1 bg-white border border-indigo-200 rounded-xl px-3.5 py-2.5 text-xs font-medium text-gray-900 placeholder:text-gray-400 focus:border-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/30"
-                          />
-                          <button
-                            type="submit"
-                            disabled={quickCreatingKey || activeQuickKeysCount >= 10}
-                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-1"
-                          >
-                            {quickCreatingKey ? (
-                              <RefreshCw size={14} className="animate-spin" />
-                            ) : (
-                              <Plus size={14} />
-                            )}
-                            {quickCreatingKey ? "Generating..." : "Generate Key"}
-                          </button>
-                        </form>
-                      </div>
-
-                      {/* Endpoint & Sample Request */}
-                      <div className="space-y-3">
-                        <div className="space-y-1.5">
-                          <label
-                            htmlFor="custom-api-endpoint"
-                            className="block text-[10px] font-black uppercase tracking-widest text-gray-400"
-                          >
-                            Inbound Upsert Endpoint (POST)
-                          </label>
-                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                            <input
-                              id="custom-api-endpoint"
-                              readOnly
-                              value={customApiEndpoint}
-                              aria-label="Custom API Endpoint"
-                              className="no-focus-ring flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/30"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleModalCopy(customApiEndpoint, "modalEndpoint")
-                              }
-                              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-1"
-                            >
-                              {modalCopied === "modalEndpoint" ? (
-                                <Check size={14} />
-                              ) : (
-                                <Copy size={14} />
-                              )}
-                              {modalCopied === "modalEndpoint" ? "Copied!" : "Copy Endpoint"}
-                            </button>
+                        {!isWooConnected && (
+                          <div className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-600 leading-relaxed">
+                            Connect your WooCommerce Site URL and REST API Consumer Key / Secret first to enable one-click product imports here.
                           </div>
-                        </div>
+                        )}
 
-                        <div className="flex items-center justify-between pt-1 gap-2 flex-wrap">
-                          <div className="inline-flex rounded-xl bg-gray-100 p-1">
-                            <button
-                              type="button"
-                              onClick={() => setSnippetTab("curl")}
-                              className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                                snippetTab === "curl"
-                                  ? "bg-white text-gray-900 shadow-sm"
-                                  : "text-gray-500 hover:text-gray-800"
-                              }`}
-                            >
-                              cURL
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSnippetTab("json")}
-                              className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                                snippetTab === "json"
-                                  ? "bg-white text-gray-900 shadow-sm"
-                                  : "text-gray-500 hover:text-gray-800"
-                              }`}
-                            >
-                              JSON Payload
-                            </button>
-                          </div>
-
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
                           <button
                             type="button"
-                            onClick={() =>
-                              handleModalCopy(
-                                snippetTab === "curl"
-                                  ? sampleCurlSnippet
-                                  : sampleJsonSnippet,
-                                "modalSnippet"
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-indigo-300 text-xs font-bold text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            onClick={handleWooSyncNow}
+                            disabled={!isWooConnected || wooSyncing}
+                            className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
                           >
-                            {modalCopied === "modalSnippet" ? (
-                              <Check size={13} className="text-emerald-600" />
-                            ) : (
-                              <Terminal size={13} />
-                            )}
-                            {modalCopied === "modalSnippet"
-                              ? "Copied!"
-                              : `Copy ${snippetTab === "curl" ? "cURL" : "JSON"}`}
+                            <RefreshCw
+                              size={15}
+                              className={wooSyncing ? "animate-spin" : ""}
+                            />
+                            {wooSyncing ? "Syncing WooCommerce..." : "Sync WooCommerce Now"}
                           </button>
+
+                          <Link
+                            href="/seller/integrations?tab=woocommerce"
+                            onClick={() => setShowImportModal(false)}
+                            className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                          >
+                            <ExternalLink size={14} />
+                            Configure WooCommerce
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tab 3: Shopify */}
+                    {modalTab === "shopify" && (
+                      <div
+                        id="import-tabpanel-shopify"
+                        role="tabpanel"
+                        aria-labelledby="import-tab-shopify"
+                        className="space-y-5"
+                      >
+                        <ChannelStatusCard
+                          title="Shopify Companion App"
+                          subtitle="Automatic GraphQL catalog import and live product webhooks."
+                          connected={isShopifyConnected}
+                          primaryLabel="Shop Domain"
+                          primaryValue={storeStatus?.shopify?.shopDomain || "Not connected"}
+                          productCount={storeStatus?.shopify?.productCount ?? 0}
+                          lastSyncedAt={storeStatus?.shopify?.lastSyncedAt}
+                        />
+
+                        <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-1.5">
+                          <p className="text-sm font-semibold text-gray-900">
+                            How one-way inbound sync works
+                          </p>
+                          <p className="text-sm text-gray-600 leading-relaxed">
+                            Shopify sync runs one-way into Gazaarabia via the Companion App. Product titles, descriptions, GBP prices, stock levels, and images update automatically via webhooks, while checkout and fulfillment remain native inside Gazaarabia.
+                          </p>
                         </div>
 
-                        <pre className="bg-gray-950 text-gray-100 rounded-2xl p-4 text-[11px] leading-relaxed font-mono overflow-x-auto max-h-56">
-                          <code>
-                            {snippetTab === "curl"
-                              ? sampleCurlSnippet
-                              : sampleJsonSnippet}
-                          </code>
-                        </pre>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Tab 2: WooCommerce */}
-                  {modalTab === "woocommerce" && (
-                    <div
-                      id="import-tabpanel-woocommerce"
-                      role="tabpanel"
-                      aria-labelledby="import-tab-woocommerce"
-                      className="space-y-5 animate-fadeIn"
-                    >
-                      <ChannelStatusCard
-                        icon={Globe}
-                        title="WooCommerce Store Sync"
-                        subtitle="Pull products, pricing, stock, and imagery from WordPress"
-                        connected={isWooConnected}
-                        tone="purple"
-                        primaryLabel="Store URL"
-                        primaryValue={storeStatus?.woocommerce?.siteUrl || "Not configured"}
-                        productCount={storeStatus?.woocommerce?.productCount ?? 0}
-                        lastSyncedAt={storeStatus?.woocommerce?.lastSyncedAt}
-                      />
-
-                      {wooSyncFeedback && (
-                        <div
-                          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2.5 animate-fadeIn ${
-                            wooSyncFeedback.type === "error"
-                              ? "bg-rose-50 border-rose-200 text-rose-700"
-                              : "bg-emerald-50 border-emerald-200 text-emerald-700"
-                          }`}
-                        >
-                          {wooSyncFeedback.type === "error" ? (
-                            <AlertCircle size={16} className="shrink-0" />
-                          ) : (
-                            <CheckCircle2 size={16} className="shrink-0" />
-                          )}
-                          <span>{wooSyncFeedback.text}</span>
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-1">
+                          <Link
+                            href="/seller/integrations?tab=shopify"
+                            onClick={() => setShowImportModal(false)}
+                            className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-lg bg-[var(--brand-primary)] hover:bg-[#c32230] text-white text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2"
+                          >
+                            <ExternalLink size={14} />
+                            Open Shopify Settings
+                          </Link>
                         </div>
-                      )}
-
-                      {!isWooConnected && (
-                        <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4 text-xs text-gray-600 leading-relaxed">
-                          Connect your WooCommerce Site URL and REST API Consumer Key / Secret first to enable one-click product imports here.
-                        </div>
-                      )}
-
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={handleWooSyncNow}
-                          disabled={!isWooConnected || wooSyncing}
-                          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-600 focus-visible:ring-offset-2"
-                        >
-                          <RefreshCw
-                            size={15}
-                            className={wooSyncing ? "animate-spin" : ""}
-                          />
-                          {wooSyncing ? "Syncing WooCommerce..." : "Sync WooCommerce Now"}
-                        </button>
-
-                        <Link
-                          href="/seller/integrations?tab=woocommerce"
-                          onClick={() => setShowImportModal(false)}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
-                        >
-                          <ExternalLink size={14} />
-                          Configure WooCommerce
-                        </Link>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </>
+                )}
+              </div>
 
-                  {/* Tab 3: Shopify */}
-                  {modalTab === "shopify" && (
-                    <div
-                      id="import-tabpanel-shopify"
-                      role="tabpanel"
-                      aria-labelledby="import-tab-shopify"
-                      className="space-y-5 animate-fadeIn"
-                    >
-                      <ChannelStatusCard
-                        icon={Store}
-                        title="Shopify App Integration"
-                        subtitle="Automatic GraphQL catalog import & live product webhooks"
-                        connected={isShopifyConnected}
-                        tone="emerald"
-                        primaryLabel="Shop Domain"
-                        primaryValue={storeStatus?.shopify?.shopDomain || "Not connected"}
-                        productCount={storeStatus?.shopify?.productCount ?? 0}
-                        lastSyncedAt={storeStatus?.shopify?.lastSyncedAt}
-                      />
-
-                      <div className="rounded-2xl border border-gray-200 bg-gray-50/70 p-4 space-y-2">
-                        <p className="text-xs font-bold text-gray-900">
-                          How One-Way Inbound Sync Works
-                        </p>
-                        <p className="text-xs text-gray-600 leading-relaxed">
-                          Shopify sync runs one-way into Gazaarabia via the Companion App. Your product titles, descriptions, GBP prices, stock levels, and images update automatically via webhooks (
-                          <code className="font-mono text-gray-800">products/update</code>,{" "}
-                          <code className="font-mono text-gray-800">products/delete</code>), while customer checkout and fulfillment remain native inside Gazaarabia without modifying your Shopify catalog.
-                        </p>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-1">
-                        <Link
-                          href="/seller/integrations?tab=shopify"
-                          onClick={() => setShowImportModal(false)}
-                          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
-                        >
-                          <ExternalLink size={14} />
-                          Open Shopify Settings
-                        </Link>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
+              {/* Modal Footer */}
+              <div className="px-6 py-4 bg-[#f5f6fa] border-t border-gray-100 flex items-center justify-between gap-3 shrink-0">
+                <Link
+                  href="/seller/integrations"
+                  onClick={() => setShowImportModal(false)}
+                  className="text-sm font-medium text-gray-700 hover:text-[var(--brand-primary)] inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 rounded px-1 py-0.5 transition-colors"
+                >
+                  <ExternalLink size={14} />
+                  Open Integrations Hub
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(false)}
+                  className="h-9 px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+                >
+                  Close
+                </button>
+              </div>
             </div>
-
-            {/* Modal Footer */}
-            <div className="px-5 sm:px-6 py-4 bg-gray-50/80 border-t border-gray-100 flex items-center justify-between gap-3 shrink-0">
-              <Link
-                href="/seller/integrations"
-                onClick={() => setShowImportModal(false)}
-                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg px-2 py-1"
-              >
-                <ExternalLink size={13} />
-                Open Integrations Hub
-              </Link>
-              <button
-                type="button"
-                onClick={() => setShowImportModal(false)}
-                className="px-5 py-2.5 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-800 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>,
+          </div>,
           document.body
         )}
 
