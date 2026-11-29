@@ -119,23 +119,44 @@ export async function GET(req: NextRequest) {
       ? reviews.reduce((sum: number, r: any) => sum + (Number(r.rating) || 0), 0) / reviewsCount
       : 0;
 
-    // 6. Pending return requests
-    const pendingReturnsCount = await db.collection("return_requests").countDocuments({
-      sellerId: seller.id,
-      status: "pending",
-    });
+    // 6. Pending return requests, items needing review, and active Custom API keys
+    const [pendingReturnsCount, itemsNeedingReviewCount, activeApiKeysCount] = await Promise.all([
+      db.collection("return_requests").countDocuments({
+        sellerId: seller.id,
+        status: "pending",
+      }),
+      db.collection("products").countDocuments({
+        sellerId: seller.id,
+        isDeleted: { $ne: true },
+        $or: [{ active: false }, { syncIssue: { $exists: true, $ne: null } }],
+      }),
+      db.collection("seller_api_keys").countDocuments({
+        sellerId: seller.id,
+        isActive: true,
+      }),
+    ]);
 
-    // 7. Store connection status
-    const isConnected = !!seller.storeType && (
-      seller.storeType === "woocommerce" ? !!seller.wooSiteUrl : true
+    // 7. Store connection status (Shopify, WooCommerce, Custom Website API)
+    const hasShopify = Boolean(seller.shopifyDomain || seller.storeType === "shopify");
+    const hasWooCommerce = Boolean(
+      (seller.storeType === "woocommerce" && seller.wooSiteUrl) ||
+        (seller.wooSiteUrl && seller.wooConsumerKey)
     );
+    const hasCustomApi = activeApiKeysCount > 0;
 
-    // Items needing review (e.g. draft products or unmapped items)
-    const itemsNeedingReviewCount = await db.collection("products").countDocuments({
-      sellerId: seller.id,
-      isDeleted: { $ne: true },
-      $or: [{ active: false }, { syncIssue: { $exists: true, $ne: null } }],
-    });
+    const activeChannels: string[] = [];
+    if (hasShopify) activeChannels.push("shopify");
+    if (hasWooCommerce) activeChannels.push("woocommerce");
+    if (hasCustomApi) activeChannels.push("custom_api");
+
+    const isConnected = Boolean(hasShopify || hasWooCommerce || hasCustomApi);
+
+    const resolvedStoreType =
+      activeChannels.length > 0
+        ? seller.storeType && activeChannels.includes(seller.storeType)
+          ? seller.storeType
+          : activeChannels[0]
+        : seller.storeType || null;
 
     // 8. Dynamic "Needs your attention" Tasks
     const attentionTasks: Array<{
@@ -250,8 +271,17 @@ export async function GET(req: NextRequest) {
 
       storeConnection: {
         connected: isConnected,
-        storeType: seller.storeType || null,
-        shopName: seller.shopName || (seller.storeType === "woocommerce" ? "WooCommerce" : seller.storeType === "shopify" ? "Shopify" : "Store"),
+        storeType: resolvedStoreType,
+        activeChannels,
+        shopName:
+          seller.shopName ||
+          (resolvedStoreType === "woocommerce"
+            ? "WooCommerce"
+            : resolvedStoreType === "shopify"
+            ? "Shopify"
+            : resolvedStoreType === "custom_api"
+            ? "Custom Website API"
+            : "Store"),
         lastSyncedAt: seller.lastSyncedAt || seller.updatedAt || null,
         itemsNeedingReview: itemsNeedingReviewCount,
       },
