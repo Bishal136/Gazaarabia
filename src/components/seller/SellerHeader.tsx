@@ -21,6 +21,10 @@ export default function SellerHeader({ onMenuToggle }: { onMenuToggle: () => voi
       title: "Products",
       subtitle: "Manage the available products.",
     },
+    "/seller/integrations": {
+      title: "Integrations",
+      subtitle: "Connect Shopify, WooCommerce, or your Custom Website API.",
+    },
 
     "/seller/delivery-options": {
       title: "Delivery Options",
