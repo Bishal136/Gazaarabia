@@ -212,7 +212,7 @@ const nextConfig: NextConfig = {
               "form-action 'self'",
 
               // Media
-              "media-src 'self'",
+              "media-src 'self' blob: data: https:",
 
               // Workers
               "worker-src 'self' blob: https://*.paypal.com https://*.hcaptcha.com",

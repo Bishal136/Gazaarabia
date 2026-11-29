@@ -24,14 +24,18 @@ export const uploadService = {
   },
 
    //  MULTIPLE IMAGE UPLOAD
-  async uploadMultiple(files: File[], folder: string) {
+  async uploadMultiple(files: File[], folder: string, token?: string) {
     const formData = new FormData();
     files.forEach((file) => {
       formData.append("files", file);
     });
 
-    const res = await fetch(`/api/uploads?folder=${folder}`, {
+    const headers: Record<string, string> = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    const res = await fetch(`/api/uploads?folder=${encodeURIComponent(folder)}`, {
       method: "POST",
+      headers,
       body: formData,
     });
 
@@ -41,7 +45,7 @@ export const uploadService = {
   },
 
   //  NEW — VIDEO UPLOAD
-  async uploadVideo(file: File, folder: string): Promise<string> {
+  async uploadVideo(file: File, folder: string, token?: string): Promise<string> {
     const allowedTypes = [
       "video/mp4",
       "video/webm",
@@ -65,10 +69,14 @@ export const uploadService = {
     const formData = new FormData();
     formData.append("files", file);
 
+    const headers: Record<string, string> = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
     const res = await fetch(
       `/api/uploads/video?folder=${encodeURIComponent(folder)}`,
       {
         method: "POST",
+        headers,
         body: formData,
       }
     );

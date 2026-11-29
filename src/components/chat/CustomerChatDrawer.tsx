@@ -25,6 +25,7 @@ import { uploadService } from "@/lib/services/uploadService";
 import ProductContextCard from "./ProductContextCard";
 import MediaLightbox from "./MediaLightbox";
 import { ChatImage, ChatVideoPlayer } from "./ChatMedia";
+import { useSmartChatPolling } from "@/lib/hooks/useSmartChatPolling";
 
 interface CustomerChatDrawerProps {
   isOpen: boolean;
@@ -41,13 +42,16 @@ export default function CustomerChatDrawer({
   sellerName,
   initialProduct,
 }: CustomerChatDrawerProps) {
-  const { data: session } = useSession();
-  const token = session?.user?.token;
+  const { data: session, status } = useSession();
+  const token = session?.user?.token || undefined;
+  const isAuthed = status === "authenticated" || Boolean(token);
 
   const [conversation, setConversation] = useState<ConversationItem | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [inputText, setInputText] = useState("");
   const [isMinimized, setIsMinimized] = useState(false);
 
@@ -69,6 +73,11 @@ export default function CustomerChatDrawer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const sendingRef = useRef(false);
+
+  useEffect(() => {
+    setAttachedProduct(initialProduct || null);
+  }, [initialProduct?.id, initialProduct?.image]);
 
   const scrollToBottom = useCallback((smooth = true) => {
     if (messageContainerRef.current) {
@@ -81,10 +90,16 @@ export default function CustomerChatDrawer({
 
   // Initialize or fetch conversation
   useEffect(() => {
-    if (!isOpen || !sellerId || !token) return;
+    if (!isOpen || !sellerId || status === "loading") return;
+    if (!isAuthed) {
+      setLoading(false);
+      setChatError("Please sign in to chat with this seller.");
+      return;
+    }
 
     let isMounted = true;
     setLoading(true);
+    setChatError(null);
 
     async function initChat() {
       try {
@@ -96,8 +111,11 @@ export default function CustomerChatDrawer({
         if (!isMounted) return;
         setMessages(msgs);
         setTimeout(() => scrollToBottom(false), 100);
-      } catch (err) {
+      } catch (err: any) {
         console.error("Failed to initialize customer chat:", err);
+        if (isMounted) {
+          setChatError(err?.message || "Could not connect to seller chat. Please try again.");
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -108,37 +126,32 @@ export default function CustomerChatDrawer({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, sellerId, initialProduct?.id, token, scrollToBottom]);
+  }, [isOpen, sellerId, initialProduct?.id, token, status, isAuthed, retryTick, scrollToBottom]);
 
-  // Real-time polling while drawer is open
-  useEffect(() => {
-    if (!isOpen || isMinimized || !conversation?.id || !token) return;
-
-    const fetchLatest = async () => {
-      try {
-        const latestMsgs = await chatService.getMessages(conversation.id, token);
-        setMessages((prev) => {
-          if (latestMsgs.length !== prev.length) {
-            setTimeout(() => scrollToBottom(true), 50);
-            return latestMsgs;
-          }
-          return latestMsgs;
-        });
-      } catch (err) {
-        // Silently continue polling
+  // Smart visibility- & activity-aware polling (pauses when hidden/blurred/idle)
+  const pollLatestMessages = useCallback(async () => {
+    if (!conversation?.id || sendingRef.current) return;
+    const latestMsgs = await chatService.getMessages(conversation.id, token);
+    if (sendingRef.current) return;
+    setMessages((prev) => {
+      if (latestMsgs.length !== prev.length) {
+        setTimeout(() => scrollToBottom(true), 50);
       }
-    };
+      return latestMsgs;
+    });
+  }, [conversation?.id, token, scrollToBottom]);
 
-    pollTimerRef.current = setInterval(fetchLatest, 2500);
-
-    return () => {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    };
-  }, [isOpen, isMinimized, conversation?.id, token, scrollToBottom]);
+  useSmartChatPolling({
+    enabled: Boolean(isOpen && !isMinimized && conversation?.id && isAuthed),
+    onPoll: pollLatestMessages,
+    intervalMs: 5000,
+    idleTimeoutMs: 90_000,
+  });
 
   // Handle Image Selection
   const handleImagesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = "";
     if (!files.length) return;
 
     const validImages = files.filter((f) => f.type.startsWith("image/"));
@@ -159,10 +172,11 @@ export default function CustomerChatDrawer({
   // Handle Video Selection
   const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     if (!file.type.startsWith("video/")) {
-      alert("Please select a valid video file (.mp4, .webm)");
+      setChatError("Please select a valid video file (.mp4, .webm)");
       return;
     }
 
@@ -179,46 +193,68 @@ export default function CustomerChatDrawer({
   // Send Message
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!conversation?.id || !token || sending) return;
+    if (sending || sendingRef.current) return;
+
+    if (!isAuthed) {
+      setChatError("Please sign in to send a message.");
+      return;
+    }
 
     const trimmed = inputText.trim();
     if (!trimmed && selectedImages.length === 0 && !selectedVideo && !attachedProduct) {
       return;
     }
 
+    const pendingProduct = attachedProduct;
+    const pendingImages = [...selectedImages];
+    const pendingPreviews = [...imagePreviews];
+    const pendingVideo = selectedVideo;
+    const pendingVideoPreview = videoPreview;
+    const tempId = -Date.now();
+    let optimisticAdded = false;
+
     try {
+      setChatError(null);
       setSending(true);
+      sendingRef.current = true;
+
+      // Lazily establish conversation if initial handshake hadn't completed
+      let activeConv = conversation;
+      if (!activeConv?.id) {
+        activeConv = await chatService.startConversation(sellerId, initialProduct?.id, token);
+        setConversation(activeConv);
+      }
 
       let uploadedImageUrls: string[] = [];
       let uploadedVideoUrl: string | null = null;
 
       // Upload Images
-      if (selectedImages.length > 0) {
-        uploadedImageUrls = await uploadService.uploadMultiple(selectedImages, "messages");
+      if (pendingImages.length > 0) {
+        uploadedImageUrls = await uploadService.uploadMultiple(pendingImages, "messages", token);
       }
 
       // Upload Video
-      if (selectedVideo) {
-        uploadedVideoUrl = await uploadService.uploadVideo(selectedVideo, "messages");
+      if (pendingVideo) {
+        uploadedVideoUrl = await uploadService.uploadVideo(pendingVideo, "messages", token);
       }
 
       // Optimistic message
-      const tempId = Date.now();
       const optimisticMsg: ChatMessage = {
         id: tempId,
-        conversationId: conversation.id,
+        conversationId: activeConv.id,
         senderId: session?.user?.id ? Number(session.user.id) : 0,
-        receiverId: conversation.sellerUserId || 0,
+        receiverId: activeConv.sellerUserId || 0,
         senderRole: "customer",
         text: trimmed,
-        mediaUrls: uploadedImageUrls.length > 0 ? uploadedImageUrls : imagePreviews,
-        videoUrl: uploadedVideoUrl || videoPreview,
-        productContext: attachedProduct,
+        mediaUrls: uploadedImageUrls.length > 0 ? uploadedImageUrls : pendingPreviews,
+        videoUrl: uploadedVideoUrl || pendingVideoPreview,
+        productContext: pendingProduct,
         isRead: false,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
 
+      optimisticAdded = true;
       setMessages((prev) => [...prev, optimisticMsg]);
       setInputText("");
       setSelectedImages([]);
@@ -230,21 +266,37 @@ export default function CustomerChatDrawer({
 
       // Call API
       const realMsg = await chatService.sendMessage(
-        conversation.id,
+        activeConv.id,
         {
           text: trimmed,
           mediaUrls: uploadedImageUrls,
           videoUrl: uploadedVideoUrl,
-          productContext: attachedProduct || undefined,
+          productContext: pendingProduct || undefined,
         },
         token
       );
 
       // Replace optimistic message with real message from server
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? realMsg : m)));
+      setMessages((prev) => {
+        const hasTemp = prev.some((m) => m.id === tempId);
+        if (hasTemp) {
+          return prev.map((m) => (m.id === tempId ? realMsg : m));
+        }
+        return prev.some((m) => m.id === realMsg.id) ? prev : [...prev, realMsg];
+      });
     } catch (err: any) {
-      alert(err?.message || "Failed to send message. Please try again.");
+      if (optimisticAdded) {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+        setInputText(trimmed);
+        setSelectedImages(pendingImages);
+        setImagePreviews(pendingPreviews);
+        setSelectedVideo(pendingVideo);
+        setVideoPreview(pendingVideoPreview);
+        setAttachedProduct(pendingProduct);
+      }
+      setChatError(err?.message || "Failed to send message. Please try again.");
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -319,6 +371,32 @@ export default function CustomerChatDrawer({
                       !attachedProduct ? () => setAttachedProduct(initialProduct) : undefined
                     }
                   />
+                </div>
+              )}
+
+              {/* INLINE ERROR BANNER */}
+              {chatError && (
+                <div className="px-3.5 py-2 bg-red-50 border-b border-red-100 flex items-center justify-between gap-2 text-xs text-red-700 shrink-0">
+                  <span className="truncate font-medium">{chatError}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!conversation?.id && (
+                      <button
+                        type="button"
+                        onClick={() => setRetryTick((t) => t + 1)}
+                        className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-semibold hover:bg-red-700 transition"
+                      >
+                        Retry
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setChatError(null)}
+                      className="text-red-400 hover:text-red-700"
+                      aria-label="Dismiss error"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -473,7 +551,7 @@ export default function CustomerChatDrawer({
 
                   {imagePreviews.map((src, i) => (
                     <div key={i} className="relative w-12 h-12 rounded-lg overflow-hidden border border-gray-200 bg-white">
-                      <Image src={src} alt="Preview" fill sizes="48px" className="object-cover" />
+                      <Image src={src} alt="Preview" fill unoptimized sizes="48px" className="object-cover" />
                       <button
                         type="button"
                         onClick={() => handleRemoveImage(i)}
@@ -555,7 +633,7 @@ export default function CustomerChatDrawer({
                     rows={1}
                     placeholder={`Message ${sellerName}...`}
                     disabled={sending}
-                    className="w-full max-h-24 py-2 px-3 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#b08a78] focus:border-[#b08a78] transition resize-none leading-relaxed"
+                    className="no-focus-ring w-full max-h-24 py-2 px-3 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#b08a78] focus:border-[#b08a78] transition resize-none leading-relaxed"
                   />
                 </div>
 

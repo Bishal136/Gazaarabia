@@ -36,6 +36,10 @@ export default function SellerHeader({ onMenuToggle }: { onMenuToggle: () => voi
       subtitle: "Manage the return reasons for your product catalog.",
       action: { label: "Add Reason", modalKey: "returnReason" },
     },
+    "/seller/messages": {
+      title: "Messages",
+      subtitle: "Respond to customer inquiries and platform support.",
+    },
 
   };
 
@@ -50,8 +54,10 @@ export default function SellerHeader({ onMenuToggle }: { onMenuToggle: () => voi
     }
   };
 
+  const isCompact = pathname?.startsWith("/seller/messages");
+
   return (
-    <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 px-6 py-4 sticky top-0 z-50 backdrop-blur-md"
+    <header className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 px-5 sm:px-6 ${isCompact ? "py-2.5 shrink-0" : "py-4"} sticky top-0 z-50 backdrop-blur-md`}
       style={{
         backgroundColor: "rgba(255, 255, 255, 0.95)",
         borderBottom: "1px solid var(--soft-gray)",

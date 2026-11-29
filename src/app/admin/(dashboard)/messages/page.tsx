@@ -32,6 +32,7 @@ import { chatService, ChatMessage, ConversationItem, ProductContext } from "@/li
 import ProductContextCard from "@/components/chat/ProductContextCard";
 import MediaLightbox from "@/components/chat/MediaLightbox";
 import { ChatImage, ChatVideoPlayer } from "@/components/chat/ChatMedia";
+import { useSmartChatPolling } from "@/lib/hooks/useSmartChatPolling";
 
 export default function AdminMessagesPage() {
   const router = useRouter();
@@ -187,21 +188,20 @@ export default function AdminMessagesPage() {
     }
   }, [selectedConvId, fetchActiveThread]);
 
-  // 3. Real-Time Auto-Refresh Polling (every 3 seconds)
-  useEffect(() => {
-    if (!token) return;
+  // 3. Smart visibility- & activity-aware polling (pauses when hidden/blurred/idle)
+  const pollAdminChat = useCallback(async () => {
+    await fetchConversations(true);
+    if (selectedConvId) {
+      await fetchActiveThread(selectedConvId, true);
+    }
+  }, [selectedConvId, fetchConversations, fetchActiveThread]);
 
-    pollTimerRef.current = setInterval(() => {
-      fetchConversations(true);
-      if (selectedConvId) {
-        fetchActiveThread(selectedConvId, true);
-      }
-    }, 3000);
-
-    return () => {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    };
-  }, [token, selectedConvId, fetchConversations, fetchActiveThread]);
+  useSmartChatPolling({
+    enabled: Boolean(token),
+    onPoll: pollAdminChat,
+    intervalMs: 5000,
+    idleTimeoutMs: 90_000,
+  });
 
   // Handle Sending Message or Note
   const handleSendMessage = async (e?: React.FormEvent) => {

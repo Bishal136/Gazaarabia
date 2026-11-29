@@ -32,11 +32,13 @@ import ProductContextCard from "@/components/chat/ProductContextCard";
 import MediaLightbox from "@/components/chat/MediaLightbox";
 import { ChatImage, ChatVideoPlayer } from "@/components/chat/ChatMedia";
 import SellerLoader from "@/components/seller/SellerLoader";
+import { useSmartChatPolling } from "@/lib/hooks/useSmartChatPolling";
 
 export default function SellerMessagesPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
-  const token = session?.user?.token;
+  const token = session?.user?.token || undefined;
+  const isAuthed = status === "authenticated" || Boolean(token);
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [selectedConvId, setSelectedConvId] = useState<number | null>(null);
@@ -67,6 +69,7 @@ export default function SellerMessagesPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const sendingRef = useRef(false);
 
   // Isolated scroll to bottom that never scrolls page or parent containers
   const scrollToBottom = useCallback((smooth = true) => {
@@ -81,7 +84,7 @@ export default function SellerMessagesPage() {
   // 1. Initial Load of Conversations
   const loadConversations = useCallback(
     async (isInitial = false) => {
-      if (!token) return;
+      if (!isAuthed) return;
       try {
         if (isInitial) setLoading(true);
         const data = await chatService.getConversations(token, "all");
@@ -101,21 +104,21 @@ export default function SellerMessagesPage() {
         if (isInitial) setLoading(false);
       }
     },
-    [token, selectedConvId, channelTab]
+    [token, isAuthed, selectedConvId, channelTab]
   );
 
   useEffect(() => {
     if (status === "loading") return;
     if (status === "unauthenticated") {
       router.replace(ROUTES.SELLER.LOGIN);
-    } else if (token) {
+    } else if (isAuthed) {
       loadConversations(true);
     }
-  }, [status, token, router, loadConversations]);
+  }, [status, isAuthed, router, loadConversations]);
 
   // 2. Fetch Messages when Conversation changes
   useEffect(() => {
-    if (!selectedConvId || !token) return;
+    if (!selectedConvId || !isAuthed) return;
 
     let isMounted = true;
     setLoadingMessages(true);
@@ -143,42 +146,37 @@ export default function SellerMessagesPage() {
     return () => {
       isMounted = false;
     };
-  }, [selectedConvId, token, scrollToBottom]);
+  }, [selectedConvId, token, isAuthed, scrollToBottom]);
 
-  // 3. Real-time Polling for active conversation and conversation list
-  useEffect(() => {
-    if (!token) return;
+  // 3. Smart visibility- & activity-aware polling (pauses when hidden/blurred/idle)
+  const pollSellerChat = useCallback(async () => {
+    if (sendingRef.current) return;
+    const data = await chatService.getConversations(token, "all");
+    if (sendingRef.current) return;
+    setConversations(data);
 
-    const poll = async () => {
-      try {
-        const data = await chatService.getConversations(token, "all");
-        setConversations(data);
-
-        if (selectedConvId) {
-          const latestMsgs = await chatService.getMessages(selectedConvId, token);
-          setMessages((prev) => {
-            if (latestMsgs.length !== prev.length) {
-              setTimeout(() => scrollToBottom(true), 30);
-              return latestMsgs;
-            }
-            return latestMsgs;
-          });
+    if (selectedConvId) {
+      const latestMsgs = await chatService.getMessages(selectedConvId, token);
+      if (sendingRef.current) return;
+      setMessages((prev) => {
+        if (latestMsgs.length !== prev.length) {
+          setTimeout(() => scrollToBottom(true), 30);
         }
-      } catch (err) {
-        // Silently continue
-      }
-    };
-
-    pollTimerRef.current = setInterval(poll, 2500);
-
-    return () => {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    };
+        return latestMsgs;
+      });
+    }
   }, [token, selectedConvId, scrollToBottom]);
+
+  useSmartChatPolling({
+    enabled: isAuthed,
+    onPoll: pollSellerChat,
+    intervalMs: 5000,
+    idleTimeoutMs: 90_000,
+  });
 
   // Start direct chat with Admin Support
   const handleStartAdminSupport = async () => {
-    if (!token || startingAdminChat) return;
+    if (!isAuthed || startingAdminChat) return;
     try {
       setStartingAdminChat(true);
       const conv = await chatService.startAdminSupportConversation(token);
@@ -237,6 +235,7 @@ export default function SellerMessagesPage() {
   // Media Handlers
   const handleImagesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = "";
     if (!files.length) return;
 
     const validImages = files.filter((f) => f.type.startsWith("image/"));
@@ -256,6 +255,7 @@ export default function SellerMessagesPage() {
 
   const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     if (!file.type.startsWith("video/")) {
@@ -276,26 +276,33 @@ export default function SellerMessagesPage() {
   // Send Seller Reply
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!selectedConvId || !token || sending) return;
+    if (!selectedConvId || !isAuthed || sending || sendingRef.current) return;
 
     const trimmed = inputText.trim();
     if (!trimmed && selectedImages.length === 0 && !selectedVideo) return;
 
+    const pendingImages = [...selectedImages];
+    const pendingPreviews = [...imagePreviews];
+    const pendingVideo = selectedVideo;
+    const pendingVideoPreview = videoPreview;
+    const tempId = -Date.now();
+    let optimisticAdded = false;
+
     try {
       setSending(true);
+      sendingRef.current = true;
 
       let uploadedImageUrls: string[] = [];
       let uploadedVideoUrl: string | null = null;
 
-      if (selectedImages.length > 0) {
-        uploadedImageUrls = await uploadService.uploadMultiple(selectedImages, "messages");
+      if (pendingImages.length > 0) {
+        uploadedImageUrls = await uploadService.uploadMultiple(pendingImages, "messages", token);
       }
 
-      if (selectedVideo) {
-        uploadedVideoUrl = await uploadService.uploadVideo(selectedVideo, "messages");
+      if (pendingVideo) {
+        uploadedVideoUrl = await uploadService.uploadVideo(pendingVideo, "messages", token);
       }
 
-      const tempId = Date.now();
       const optimisticMsg: ChatMessage = {
         id: tempId,
         conversationId: selectedConvId,
@@ -303,13 +310,14 @@ export default function SellerMessagesPage() {
         receiverId: activeConversation?.customerId || 0,
         senderRole: "seller",
         text: trimmed,
-        mediaUrls: uploadedImageUrls.length > 0 ? uploadedImageUrls : imagePreviews,
-        videoUrl: uploadedVideoUrl || videoPreview,
+        mediaUrls: uploadedImageUrls.length > 0 ? uploadedImageUrls : pendingPreviews,
+        videoUrl: uploadedVideoUrl || pendingVideoPreview,
         isRead: false,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
 
+      optimisticAdded = true;
       setMessages((prev) => [...prev, optimisticMsg]);
       setInputText("");
       setSelectedImages([]);
@@ -328,7 +336,11 @@ export default function SellerMessagesPage() {
         token
       );
 
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? realMsg : m)));
+      setMessages((prev) => {
+        const hasTemp = prev.some((m) => m.id === tempId);
+        if (hasTemp) return prev.map((m) => (m.id === tempId ? realMsg : m));
+        return prev.some((m) => m.id === realMsg.id) ? prev : [...prev, realMsg];
+      });
 
       setConversations((prev) =>
         prev.map((c) =>
@@ -342,8 +354,17 @@ export default function SellerMessagesPage() {
         )
       );
     } catch (err: any) {
+      if (optimisticAdded) {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+        setInputText(trimmed);
+        setSelectedImages(pendingImages);
+        setImagePreviews(pendingPreviews);
+        setSelectedVideo(pendingVideo);
+        setVideoPreview(pendingVideoPreview);
+      }
       alert(err?.message || "Failed to send message");
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -370,19 +391,19 @@ export default function SellerMessagesPage() {
   }
 
   return (
-    <div className="p-3 sm:p-5 max-w-7xl mx-auto pb-4 space-y-3">
+    <div className="h-full w-full max-w-[1600px] mx-auto flex flex-col gap-2.5 overflow-hidden">
       {/* SAFE TRADING POLICY BANNER */}
-      <div className="bg-amber-50/90 border border-amber-200/90 rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs text-amber-900 shadow-2xs">
-        <div className="flex items-center gap-2 font-medium">
-          <ShieldAlert size={16} className="text-amber-600 shrink-0" />
-          <span>
+      <div className="bg-amber-50/90 border border-amber-200/90 rounded-2xl px-3.5 py-2 flex items-center justify-between text-xs text-amber-900 shadow-2xs shrink-0">
+        <div className="flex items-center gap-2 font-medium min-w-0">
+          <ShieldAlert size={15} className="text-amber-600 shrink-0" />
+          <span className="truncate sm:whitespace-normal leading-snug">
             <strong>Gazaarabia Safe Trading Policy:</strong> Sharing personal phone numbers, WhatsApp, or soliciting payments outside the platform is strictly prohibited. All conversations are monitored by platform administrators.
           </span>
         </div>
       </div>
 
-      {/* 2-COLUMN SPLIT-SCREEN MESSAGING DASHBOARD */}
-      <div className="bg-white rounded-3xl border border-gray-200/90 shadow-sm overflow-hidden flex flex-col md:flex-row min-h-[640px] h-[calc(100vh-160px)]">
+      {/* 2-COLUMN SPLIT-SCREEN MESSAGING DASHBOARD — locked to 1-page viewport with internal scrolling */}
+      <div className="flex-1 min-h-0 bg-white rounded-2xl sm:rounded-3xl border border-gray-200/90 shadow-sm overflow-hidden flex flex-col md:flex-row">
         {/* LEFT COLUMN: CONVERSATION LIST (Sidebar) */}
         <div
           className={`w-full md:w-80 lg:w-96 shrink-0 border-r border-gray-100 flex flex-col h-full bg-[#fbfcfc] ${

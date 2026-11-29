@@ -58,6 +58,7 @@ export default function MediaLightbox({ media, onClose }: MediaLightboxProps) {
               src={media.url}
               alt="Enlarged media"
               fill
+              unoptimized
               sizes="(max-width: 1200px) 95vw, 1000px"
               className="object-contain rounded-xl"
             />

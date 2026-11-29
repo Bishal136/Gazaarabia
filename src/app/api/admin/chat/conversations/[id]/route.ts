@@ -52,11 +52,30 @@ export async function GET(
       .toArray();
 
     // Fetch enriched participant dossiers
-    const [customerUser, sellerDoc, productDoc] = await Promise.all([
+    const [customerUser, sellerDoc, productDoc, productImgs] = await Promise.all([
       conversation.customerId ? db.collection("users").findOne({ id: conversation.customerId }) : null,
       conversation.sellerId ? db.collection("sellers").findOne({ id: conversation.sellerId }) : null,
       conversation.productId ? db.collection("products").findOne({ id: conversation.productId }) : null,
+      conversation.productId ? db.collection("productimage").find({ productId: conversation.productId }).toArray() : [],
     ]);
+
+    const videoExtRe = /\.(mp4|webm|mov|ogg|mkv|avi)(\?.*)?$/i;
+    const isValidImg = (u?: unknown): u is string =>
+      typeof u === "string" && u.trim().length > 0 && !videoExtRe.test(u.trim());
+    const resolvedProductImage = productDoc
+      ? productImgs.find((img: any) => img?.primary && isValidImg(img?.url))?.url ||
+        productImgs.find((img: any) => isValidImg(img?.url))?.url ||
+        (isValidImg(productDoc.image) ? productDoc.image : null) ||
+        (isValidImg(productDoc.thumbnailImage) ? productDoc.thumbnailImage : null) ||
+        "/placeholder.png"
+      : "/placeholder.png";
+    const resolvedProductPrice = productDoc
+      ? Number(
+          productDoc.discountPrice && Number(productDoc.discountPrice) > 0
+            ? productDoc.discountPrice
+            : productDoc.sellingPrice ?? productDoc.price ?? 0
+        )
+      : 0;
 
     // Calculate customer metrics if customer exists
     let customerMetrics = { ordersCount: 0, totalSpent: 0 };
@@ -126,8 +145,8 @@ export async function GET(
           id: productDoc.id,
           title: productDoc.title,
           slug: productDoc.slug,
-          image: productDoc.thumbnailImage || productDoc.images?.[0] || "",
-          price: productDoc.price || 0,
+          image: resolvedProductImage,
+          price: resolvedProductPrice,
         } : null,
       },
     });

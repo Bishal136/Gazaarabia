@@ -1,10 +1,20 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ExternalLink, Tag, ShieldCheck } from "lucide-react";
 import { formatGBP } from "@/lib/utils/shipping";
 import { ProductContext } from "@/lib/services/chatService";
+
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|ogg|mkv|avi)(\?.*)?$/i;
+
+function resolveSafeProductImage(src?: string | null): string {
+  if (!src || typeof src !== "string") return "/placeholder.png";
+  const trimmed = src.trim();
+  if (!trimmed || VIDEO_EXT_RE.test(trimmed)) return "/placeholder.png";
+  return trimmed;
+}
 
 interface ProductContextCardProps {
   product: ProductContext;
@@ -17,6 +27,12 @@ export default function ProductContextCard({
   onSendAsMessage,
   isPinned = false,
 }: ProductContextCardProps) {
+  const [imgSrc, setImgSrc] = useState<string>(() => resolveSafeProductImage(product?.image));
+
+  useEffect(() => {
+    setImgSrc(resolveSafeProductImage(product?.image));
+  }, [product?.image]);
+
   if (!product) return null;
 
   const priceFormatted = formatGBP(product.price);
@@ -36,10 +52,16 @@ export default function ProductContextCard({
         className="relative w-14 h-14 rounded-xl overflow-hidden bg-white border border-gray-200 shrink-0 group"
       >
         <Image
-          src={product.image || "/placeholder.png"}
+          src={imgSrc}
           alt={product.title}
           fill
           sizes="56px"
+          unoptimized
+          onError={() => {
+            if (imgSrc !== "/placeholder.png") {
+              setImgSrc("/placeholder.png");
+            }
+          }}
           className="object-contain p-1 group-hover:scale-105 transition-transform"
         />
       </Link>

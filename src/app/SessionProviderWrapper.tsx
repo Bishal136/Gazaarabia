@@ -11,7 +11,12 @@ interface Props {
 
 export default function SessionProviderWrapper({ children, session }: Props) {
   return (
-    <SessionProvider basePath="/api/auth" session={session}>
+    <SessionProvider
+      basePath="/api/auth"
+      session={session}
+      refetchInterval={0}
+      refetchOnWindowFocus={false}
+    >
       {children}
     </SessionProvider>
   );

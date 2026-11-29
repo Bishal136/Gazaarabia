@@ -4,6 +4,10 @@ import { connectToDatabase, mongoose } from "@/lib/mongoose";
 
 export const dynamic = "force-dynamic";
 
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|ogg|mkv|avi)(\?.*)?$/i;
+const isImageUrl = (u?: unknown): u is string =>
+  typeof u === "string" && u.trim().length > 0 && !VIDEO_EXT_RE.test(u.trim());
+
 // Helper for atomic sequence IDs
 async function getNextId(collection: any): Promise<number> {
   const last = await collection.find().sort({ id: -1 }).limit(1).toArray();
@@ -88,7 +92,7 @@ export async function GET(req: NextRequest) {
         ? db.collection("sellers").find({ id: { $in: sellerIds } }).toArray()
         : [],
       productIds.length > 0
-        ? db.collection("products").find({ id: { $in: productIds } }).project({ id: 1, title: 1, slug: 1, sellingPrice: 1, image: 1 }).toArray()
+        ? db.collection("products").find({ id: { $in: productIds } }).project({ id: 1, title: 1, slug: 1, sellingPrice: 1, discountPrice: 1, image: 1 }).toArray()
         : [],
       productIds.length > 0
         ? db.collection("productimage").find({ productId: { $in: productIds } }).toArray()
@@ -101,8 +105,9 @@ export async function GET(req: NextRequest) {
 
     const imageMap = new Map<number, string>();
     productImages.forEach((img: any) => {
+      if (!isImageUrl(img?.url)) return;
       if (!imageMap.has(img.productId) || img.primary) {
-        imageMap.set(img.productId, img.url);
+        imageMap.set(img.productId, img.url.trim());
       }
     });
 
@@ -110,7 +115,9 @@ export async function GET(req: NextRequest) {
       const cust = customerMap.get(conv.customerId);
       const sll = sellerMap.get(conv.sellerId);
       const prod = conv.productId ? productMap.get(conv.productId) : null;
-      const prodImage = conv.productId ? (imageMap.get(conv.productId) || prod?.image || "/placeholder.png") : null;
+      const prodImage = conv.productId
+        ? (imageMap.get(conv.productId) || (isImageUrl(prod?.image) ? prod.image.trim() : "/placeholder.png"))
+        : null;
 
       const convType = conv.type || (conv.customerId ? "customer_seller" : "seller_admin");
 
@@ -148,7 +155,7 @@ export async function GET(req: NextRequest) {
           id: prod.id,
           title: prod.title,
           slug: prod.slug,
-          price: Number(prod.sellingPrice || 0),
+          price: Number(prod.discountPrice && Number(prod.discountPrice) > 0 ? prod.discountPrice : prod.sellingPrice || 0),
           image: prodImage,
         } : null,
         createdAt: conv.createdAt,
@@ -263,8 +270,15 @@ export async function POST(req: NextRequest) {
     }
 
     const seller = await db.collection("sellers").findOne({ id: sellerId });
-    const sellerUserId = seller?.userId || null;
+    const sellerUserId = seller?.userId ? Number(seller.userId) : null;
     const shopName = seller?.shopName || "GAZAARABIA Verified Store";
+
+    if (sellerUserId && sellerUserId === customerId) {
+      return NextResponse.json(
+        { message: "You cannot start a customer chat with your own store." },
+        { status: 400 }
+      );
+    }
 
     let conversation = await db.collection("conversations").findOne({
       customerId: customerId,
@@ -284,13 +298,13 @@ export async function POST(req: NextRequest) {
       const newDoc = {
         id: newId,
         type: "customer_seller",
-        customerId: user.id,
+        customerId: customerId,
         sellerId: sellerId,
         sellerUserId: sellerUserId,
         productId: productId || null,
         lastMessageText: "",
         lastMessageAt: new Date(),
-        lastMessageSenderId: user.id,
+        lastMessageSenderId: customerId,
         lastMessageSenderRole: "customer",
         unreadCountCustomer: 0,
         unreadCountSeller: 0,
@@ -311,16 +325,20 @@ export async function POST(req: NextRequest) {
     if (conversation.productId) {
       const prod = await db.collection("products").findOne(
         { id: conversation.productId },
-        { projection: { id: 1, title: 1, slug: 1, sellingPrice: 1, image: 1 } }
+        { projection: { id: 1, title: 1, slug: 1, sellingPrice: 1, discountPrice: 1, image: 1 } }
       );
       if (prod) {
-        const prodImg = await db.collection("productimage").findOne({ productId: prod.id });
+        const prodImgs = await db.collection("productimage").find({ productId: prod.id }).toArray();
+        const validImg =
+          prodImgs.find((img: any) => img?.primary && isImageUrl(img?.url))?.url ||
+          prodImgs.find((img: any) => isImageUrl(img?.url))?.url ||
+          (isImageUrl(prod.image) ? prod.image.trim() : "/placeholder.png");
         productData = {
           id: prod.id,
           title: prod.title,
           slug: prod.slug,
-          price: Number(prod.sellingPrice || 0),
-          image: prodImg?.url || prod.image || "/placeholder.png",
+          price: Number(prod.discountPrice && Number(prod.discountPrice) > 0 ? prod.discountPrice : prod.sellingPrice || 0),
+          image: validImg,
         };
       }
     }

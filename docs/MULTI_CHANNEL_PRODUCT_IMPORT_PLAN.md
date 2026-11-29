@@ -190,6 +190,118 @@ Any seller running a bespoke website (Laravel, Magento, Squarespace export, cust
 
 ---
 
+### 4.6 How We Create the Custom API Inside Gazaarabia (Step-by-Step Engineering Blueprint)
+
+Below is the exact engineering build sequence inside Gazaarabia so any external website owned by a verified seller can sync products securely:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Seller as UK Seller (Browser)
+    participant DashUI as /seller/integrations UI
+    participant KeyAPI as POST /api/seller/api-keys
+    participant DB as MongoDB (seller_api_keys & products)
+    participant SellerSite as Seller's External Website (Laravel/Node/PHP/Python)
+    participant PublicAPI as /api/v1/seller/products
+    participant SharpSvc as mediaMirrorService (Sharp 3:4 WebP)
+
+    Note over Seller, DB: Phase 1 — One-Time Key Creation in Gazaarabia Dashboard
+    Seller->>DashUI: Clicks "Generate API Key"
+    DashUI->>KeyAPI: POST /api/seller/api-keys (NextAuth Seller Session)
+    KeyAPI->>KeyAPI: Generate 32-byte random token ("ga_live_...") & SHA-256 hash
+    KeyAPI->>DB: Store { sellerId, keyPrefix, keyHash, scopes, isActive: true }
+    KeyAPI-->>DashUI: Return raw key ONCE (seller copies into their website .env)
+
+    Note over SellerSite, DB: Phase 2 — Product Sync From Seller's Website
+    SellerSite->>PublicAPI: POST /api/v1/seller/products\nHeader: X-API-Key: ga_live_...
+    PublicAPI->>DB: Verify SHA-256(key) + seller.isActive + rateLimit()
+    PublicAPI->>PublicAPI: Validate GBP price, variants, shortDesc <= 120 chars (Zod)
+    PublicAPI->>SharpSvc: Fetch & convert remote images -> 1200x1600 WebP (./uploads/products/)
+    PublicAPI->>DB: Idempotent upsert keyed on (sellerId, "custom_api", externalProductId)
+    PublicAPI-->>SellerSite: HTTP 200/201 { created/updated, gazaarabiaProductId, slug }
+```
+
+#### Step 1: API Key Management Endpoints (`src/app/api/seller/api-keys/route.ts`)
+* Protected by your existing seller NextAuth JWT (`getAuthenticatedUser(req)`).
+* **`POST /api/seller/api-keys`**:
+  - Generates `const rawSecret = "ga_live_" + crypto.randomBytes(24).toString("hex")`.
+  - Saves `keyPrefix = rawSecret.slice(0, 14)`, `keyHash = crypto.createHash("sha256").update(rawSecret).digest("hex")`, `sellerId`, and `scopes: ["products:read", "products:write"]` into `seller_api_keys`.
+  - Returns `rawSecret` **only once** in the HTTP 201 response (never stored in plaintext).
+* **`GET /api/seller/api-keys`** & **`DELETE /api/seller/api-keys?id=...`**:
+  - Lists active keys (`name`, `keyPrefix`, `lastUsedAt`, `createdAt`) and lets sellers revoke compromised keys immediately (`isActive: false`).
+
+#### Step 2: Middleware Exemption & Auth Guard (`src/lib/helpers/sellerApiKeyAuth.ts`)
+* [`src/middleware.ts`](file:///home/bishal/BishalHome/Cours/Ecommarce/Gazaarabia/src/middleware.ts#L160-L162) already configures `matcher: ["/((?!api|_next|static|favicon.ico).*)"]`, meaning `/api/v1/seller/*` naturally bypasses NextAuth HTML login redirects.
+* `guardSellerApiKey(req, requiredScope)` executes on every Custom API call:
+  1. Extracts key from `X-API-Key` header (or `Authorization: Bearer ga_live_...`).
+  2. Computes `SHA-256` hash and performs an indexed lookup in `seller_api_keys` where `isActive: true`.
+  3. Verifies the parent `sellers` record exists and is active/approved (`isActive: true`), checking `scopes.includes(requiredScope)`.
+  4. Enforces cluster-safe rate limiting using [`rateLimit()`](file:///home/bishal/BishalHome/Cours/Ecommarce/Gazaarabia/src/lib/rateLimit.ts) with `keyGenerator: () => "api_v1:seller:" + seller.id` (e.g., 120 requests/min across all PM2 workers).
+  5. Updates `lastUsedAt: new Date()` without blocking the response.
+
+#### Step 3: Shared Product Sync Core (`src/lib/channels/productNormalizer.ts`)
+* Instead of duplicating product creation code from [`src/app/api/seller/products/route.ts`](file:///home/bishal/BishalHome/Cours/Ecommarce/Gazaarabia/src/app/api/seller/products/route.ts), extract a reusable server helper `upsertExternalProduct(seller, payload)`:
+  1. **Schema Validation (Zod):** Enforces `externalProductId`, `title`, `currency: "GBP"`, `sellingPrice >= 0`, `shortDescription <= 120 chars` (matching existing API constraint), and max 5 tags.
+  2. **Category, Brand, Color & Size Resolution:** Resolves `categorySlug` / `subcategorySlug` from `categories` / `subcategories`, and auto-resolves (or creates) `colorId` and `sizeId` dynamically exactly as [`seller/products/route.ts`](file:///home/bishal/BishalHome/Cours/Ecommarce/Gazaarabia/src/app/api/seller/products/route.ts#L401-L446) does today.
+  3. **Idempotent Upsert:** Queries `products` by `{ sellerId: seller.id, externalSource: "custom_api", externalProductId }`:
+     - **If not found:** Allocates next sequential `id`, generates unique slug, inserts product (`isExternalProduct: true, externalSource: "custom_api"`).
+     - **If found:** Updates existing product fields in place (zero duplicate products!).
+  4. **Sharp 3:4 Image Mirroring (`src/lib/channels/mediaMirrorService.ts`):** Reuses the exact `sharp` pipeline from [`src/app/api/upload/route.ts`](file:///home/bishal/BishalHome/Cours/Ecommarce/Gazaarabia/src/app/api/upload/route.ts) (`rotate() -> resize(1200, 1600, { fit: "cover", position: "top" }) -> webp({ quality: 82 })` + SHA-256 content hash filename saved into `./uploads/products/`) with an SSRF guard blocking localhost/private IPs.
+  5. **Variant Reconciliation:** Upserts `productvariant` rows keyed by `{ productId, externalVariantId }` (or `sku` fallback), setting `stock` and `price`, and re-aggregates `baseQty`.
+  6. **Cache Invalidation:** Calls `invalidateProductCache(slug)` + `revalidatePath("/products/" + slug)` so updates show on the UK storefront immediately.
+
+#### Step 4: Next.js Route Handlers (`src/app/api/v1/seller/products/`)
+* **`src/app/api/v1/seller/products/route.ts`**:
+  - `POST`: Supports either a single product object OR `{ products: [...] }` (batch up to 50 products) for fast initial catalog uploads. Returns HTTP `200`/`207` with `{ synced, failed, results: [{ externalProductId, gazaarabiaProductId, slug, status }] }`.
+  - `GET`: Returns seller's paginated products (`?page=1&limit=50&source=custom_api`) so their site can audit what's currently live.
+* **`src/app/api/v1/seller/products/[externalId]/route.ts`**:
+  - `PATCH`: Fast partial sync—updates only `sellingPrice`, `discountPrice`, `active`, or variant `stock` by `externalVariantId`/`sku` without re-downloading images.
+  - `DELETE`: Soft-archives the product (`active: false, isDeleted: true`) and deactivates its variants.
+
+---
+
+### 4.7 How a Seller Uses This Custom API on Their External Website
+
+1. **Generate Key (Once):** Seller opens **Gazaarabia $\rightarrow$ Seller Dashboard $\rightarrow$ Apps & Integrations $\rightarrow$ Custom Website API**, clicks **Generate API Key**, and copies `ga_live_...`.
+2. **Save in Seller's Own Website:** Seller adds `GAZAARABIA_API_KEY=ga_live_...` to their own website server `.env` (or WordPress/Laravel/Node admin settings).
+3. **Trigger Sync Automatically on Save/Cron:** Whenever the seller creates or edits a product on their website, their backend fires one HTTP request:
+
+```bash
+# Example: Seller's website syncing a product into Gazaarabia
+curl -X POST "https://gazaarabia.com/api/v1/seller/products" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: ga_live_8c4a19f0..." \
+  -d '{
+    "externalProductId": "UK-ABAYA-105",
+    "title": "Emerald Silk Pleated Abaya",
+    "categorySlug": "abayas",
+    "currency": "GBP",
+    "sellingPrice": 74.00,
+    "discountPrice": 64.00,
+    "images": ["https://myukshop.co.uk/uploads/emerald-abaya.jpg"],
+    "variants": [
+      { "externalVariantId": "UK-105-54", "sku": "EM-54", "size": "54", "color": "Emerald", "price": 64.00, "stock": 10 }
+    ]
+  }'
+```
+
+```javascript
+// Example: Seller's Node.js / Next.js website hook when stock or price changes
+await fetch(`https://gazaarabia.com/api/v1/seller/products/${product.sku}`, {
+  method: "PATCH",
+  headers: {
+    "Content-Type": "application/json",
+    "X-API-Key": process.env.GAZAARABIA_API_KEY,
+  },
+  body: JSON.stringify({
+    sellingPrice: 74.00,
+    variants: [{ externalVariantId: "UK-105-54", stock: 7 }]
+  }),
+});
+```
+
+---
+
 ## 5. UK Marketplace Normalization & Safety Rules
 
 1. **Strict `GBP (£)` Currency & Pricing Normalization:**

@@ -83,6 +83,15 @@ export async function GET(req: NextRequest) {
           as: "productInfo",
         },
       },
+      // Lookup product images
+      {
+        $lookup: {
+          from: "productimage",
+          localField: "productId",
+          foreignField: "productId",
+          as: "productImages",
+        },
+      },
     ];
 
     // If search keyword provided, filter after lookup or by message snippet
@@ -146,10 +155,26 @@ export async function GET(req: NextRequest) {
     };
 
     // Format output
+    const videoExtRe = /\.(mp4|webm|mov|ogg|mkv|avi)(\?.*)?$/i;
+    const isValidImg = (u?: unknown): u is string =>
+      typeof u === "string" && u.trim().length > 0 && !videoExtRe.test(u.trim());
+
     const enriched = rawConversations.map((c: any) => {
       const customer = c.customerInfo?.[0];
       const seller = c.sellerInfo?.[0];
       const product = c.productInfo?.[0];
+      const productImgs = Array.isArray(c.productImages) ? c.productImages : [];
+      const resolvedProdImg =
+        productImgs.find((img: any) => img?.primary && isValidImg(img?.url))?.url ||
+        productImgs.find((img: any) => isValidImg(img?.url))?.url ||
+        (isValidImg(product?.image) ? product.image : null) ||
+        (isValidImg(product?.thumbnailImage) ? product.thumbnailImage : null) ||
+        "/placeholder.png";
+      const resolvedProdPrice = Number(
+        product?.discountPrice && Number(product.discountPrice) > 0
+          ? product.discountPrice
+          : product?.sellingPrice ?? product?.price ?? 0
+      );
 
       return {
         id: c.id,
@@ -193,8 +218,8 @@ export async function GET(req: NextRequest) {
           id: product.id,
           title: product.title,
           slug: product.slug,
-          image: product.thumbnailImage || product.images?.[0] || "",
-          price: product.price || 0,
+          image: resolvedProdImg,
+          price: resolvedProdPrice,
         } : null,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,

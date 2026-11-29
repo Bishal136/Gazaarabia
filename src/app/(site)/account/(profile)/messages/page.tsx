@@ -28,11 +28,13 @@ import { uploadService } from "@/lib/services/uploadService";
 import ProductContextCard from "@/components/chat/ProductContextCard";
 import MediaLightbox from "@/components/chat/MediaLightbox";
 import { ChatImage, ChatVideoPlayer } from "@/components/chat/ChatMedia";
+import { useSmartChatPolling } from "@/lib/hooks/useSmartChatPolling";
 
 export default function CustomerMessagesPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
-  const token = session?.user?.token;
+  const token = session?.user?.token || undefined;
+  const isAuthed = status === "authenticated" || Boolean(token);
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [selectedConvId, setSelectedConvId] = useState<number | null>(null);
@@ -57,6 +59,7 @@ export default function CustomerMessagesPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const sendingRef = useRef(false);
 
   // Isolated scroll to bottom
   const scrollToBottom = useCallback((smooth = true) => {
@@ -71,7 +74,7 @@ export default function CustomerMessagesPage() {
   // 1. Initial Load of Customer Conversations
   const loadConversations = useCallback(
     async (isInitial = false) => {
-      if (!token) return;
+      if (!isAuthed) return;
       try {
         if (isInitial) setLoading(true);
         const data = await chatService.getConversations(token);
@@ -87,21 +90,21 @@ export default function CustomerMessagesPage() {
         if (isInitial) setLoading(false);
       }
     },
-    [token, selectedConvId]
+    [token, isAuthed, selectedConvId]
   );
 
   useEffect(() => {
     if (status === "loading") return;
     if (status === "unauthenticated") {
       router.replace(ROUTES.USER.LOGIN);
-    } else if (token) {
+    } else if (isAuthed) {
       loadConversations(true);
     }
-  }, [status, token, router, loadConversations]);
+  }, [status, isAuthed, router, loadConversations]);
 
   // 2. Fetch Messages when Conversation changes
   useEffect(() => {
-    if (!selectedConvId || !token) return;
+    if (!selectedConvId || !isAuthed) return;
 
     let isMounted = true;
     setLoadingMessages(true);
@@ -128,38 +131,33 @@ export default function CustomerMessagesPage() {
     return () => {
       isMounted = false;
     };
-  }, [selectedConvId, token, scrollToBottom]);
+  }, [selectedConvId, token, isAuthed, scrollToBottom]);
 
-  // 3. Real-time Polling for active conversation and list
-  useEffect(() => {
-    if (!token) return;
+  // 3. Smart visibility- & activity-aware polling (pauses when hidden/blurred/idle)
+  const pollCustomerChat = useCallback(async () => {
+    if (sendingRef.current) return;
+    const data = await chatService.getConversations(token);
+    if (sendingRef.current) return;
+    setConversations(data);
 
-    const poll = async () => {
-      try {
-        const data = await chatService.getConversations(token);
-        setConversations(data);
-
-        if (selectedConvId) {
-          const latestMsgs = await chatService.getMessages(selectedConvId, token);
-          setMessages((prev) => {
-            if (latestMsgs.length !== prev.length) {
-              setTimeout(() => scrollToBottom(true), 30);
-              return latestMsgs;
-            }
-            return latestMsgs;
-          });
+    if (selectedConvId) {
+      const latestMsgs = await chatService.getMessages(selectedConvId, token);
+      if (sendingRef.current) return;
+      setMessages((prev) => {
+        if (latestMsgs.length !== prev.length) {
+          setTimeout(() => scrollToBottom(true), 30);
         }
-      } catch (err) {
-        // Continue quietly
-      }
-    };
-
-    pollTimerRef.current = setInterval(poll, 2500);
-
-    return () => {
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    };
+        return latestMsgs;
+      });
+    }
   }, [token, selectedConvId, scrollToBottom]);
+
+  useSmartChatPolling({
+    enabled: isAuthed,
+    onPoll: pollCustomerChat,
+    intervalMs: 5000,
+    idleTimeoutMs: 90_000,
+  });
 
   // Active Conversation
   const activeConversation = useMemo(() => {
@@ -181,6 +179,7 @@ export default function CustomerMessagesPage() {
   // Media Handlers
   const handleImagesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = "";
     if (!files.length) return;
 
     const validImages = files.filter((f) => f.type.startsWith("image/"));
@@ -200,6 +199,7 @@ export default function CustomerMessagesPage() {
 
   const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     if (!file.type.startsWith("video/")) {
@@ -220,26 +220,33 @@ export default function CustomerMessagesPage() {
   // Send Customer Message
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!selectedConvId || !token || sending) return;
+    if (!selectedConvId || !isAuthed || sending || sendingRef.current) return;
 
     const trimmed = inputText.trim();
     if (!trimmed && selectedImages.length === 0 && !selectedVideo) return;
 
+    const pendingImages = [...selectedImages];
+    const pendingPreviews = [...imagePreviews];
+    const pendingVideo = selectedVideo;
+    const pendingVideoPreview = videoPreview;
+    const tempId = -Date.now();
+    let optimisticAdded = false;
+
     try {
       setSending(true);
+      sendingRef.current = true;
 
       let uploadedImageUrls: string[] = [];
       let uploadedVideoUrl: string | null = null;
 
-      if (selectedImages.length > 0) {
-        uploadedImageUrls = await uploadService.uploadMultiple(selectedImages, "messages");
+      if (pendingImages.length > 0) {
+        uploadedImageUrls = await uploadService.uploadMultiple(pendingImages, "messages", token);
       }
 
-      if (selectedVideo) {
-        uploadedVideoUrl = await uploadService.uploadVideo(selectedVideo, "messages");
+      if (pendingVideo) {
+        uploadedVideoUrl = await uploadService.uploadVideo(pendingVideo, "messages", token);
       }
 
-      const tempId = Date.now();
       const optimisticMsg: ChatMessage = {
         id: tempId,
         conversationId: selectedConvId,
@@ -247,13 +254,14 @@ export default function CustomerMessagesPage() {
         receiverId: activeConversation?.sellerUserId || 0,
         senderRole: "customer",
         text: trimmed,
-        mediaUrls: uploadedImageUrls.length > 0 ? uploadedImageUrls : imagePreviews,
-        videoUrl: uploadedVideoUrl || videoPreview,
+        mediaUrls: uploadedImageUrls.length > 0 ? uploadedImageUrls : pendingPreviews,
+        videoUrl: uploadedVideoUrl || pendingVideoPreview,
         isRead: false,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
 
+      optimisticAdded = true;
       setMessages((prev) => [...prev, optimisticMsg]);
       setInputText("");
       setSelectedImages([]);
@@ -272,7 +280,11 @@ export default function CustomerMessagesPage() {
         token
       );
 
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? realMsg : m)));
+      setMessages((prev) => {
+        const hasTemp = prev.some((m) => m.id === tempId);
+        if (hasTemp) return prev.map((m) => (m.id === tempId ? realMsg : m));
+        return prev.some((m) => m.id === realMsg.id) ? prev : [...prev, realMsg];
+      });
 
       setConversations((prev) =>
         prev.map((c) =>
@@ -286,8 +298,17 @@ export default function CustomerMessagesPage() {
         )
       );
     } catch (err: any) {
+      if (optimisticAdded) {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+        setInputText(trimmed);
+        setSelectedImages(pendingImages);
+        setImagePreviews(pendingPreviews);
+        setSelectedVideo(pendingVideo);
+        setVideoPreview(pendingVideoPreview);
+      }
       alert(err?.message || "Failed to send message");
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -311,7 +332,7 @@ export default function CustomerMessagesPage() {
 
   if (loading && conversations.length === 0) {
     return (
-      <div className="w-full min-h-[450px] bg-white rounded-2xl sm:rounded-3xl border border-stone-200/90 shadow-sm p-8 flex flex-col items-center justify-center">
+      <div className="w-full h-full bg-white rounded-2xl sm:rounded-3xl border border-stone-200/90 shadow-sm p-8 flex flex-col items-center justify-center">
         <Loader2 className="animate-spin text-stone-700 mb-3" size={32} />
         <p className="text-sm text-stone-500 font-medium">Loading your conversations...</p>
       </div>
@@ -319,7 +340,7 @@ export default function CustomerMessagesPage() {
   }
 
   return (
-    <div className="w-full h-full flex flex-col overflow-hidden">
+    <div className="w-full h-full min-h-0 flex flex-col overflow-hidden">
       {/* 2-COLUMN SPLIT-SCREEN CHAT CONTAINER */}
       <div className="flex-1 min-h-0 bg-white rounded-2xl sm:rounded-3xl border border-stone-200/90 shadow-sm overflow-hidden flex flex-col md:flex-row relative">
         {/* LEFT COLUMN: CONVERSATION LIST (Sidebar) */}
@@ -515,6 +536,26 @@ export default function CustomerMessagesPage() {
                 ) : (
                   messages.map((msg) => {
                     const isCustomer = msg.senderRole === "customer";
+                    const isAdmin = msg.senderRole === "admin" || Boolean(msg.metadata?.isOfficialIntervention);
+
+                    if (isAdmin) {
+                      return (
+                        <div key={msg.id} className="w-full my-2 flex justify-center">
+                          <div className="max-w-[92%] sm:max-w-[80%] bg-amber-50/95 border border-amber-300 rounded-2xl p-3.5 shadow-xs text-amber-950">
+                            <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs mb-1">
+                              <ShieldCheck size={15} className="text-amber-600 shrink-0" />
+                              <span>Platform Moderator Notice</span>
+                            </div>
+                            <p className="text-xs text-amber-950 whitespace-pre-wrap leading-relaxed font-medium">
+                              {msg.text}
+                            </p>
+                            <div className="text-[10px] text-amber-700/80 text-right mt-1 font-medium">
+                              {formatMessageTime(msg.createdAt)}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
 
                     return (
                       <div

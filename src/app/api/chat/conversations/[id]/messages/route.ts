@@ -4,6 +4,10 @@ import { connectToDatabase, mongoose } from "@/lib/mongoose";
 
 export const dynamic = "force-dynamic";
 
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|ogg|mkv|avi)(\?.*)?$/i;
+const isImageUrl = (u?: unknown): u is string =>
+  typeof u === "string" && u.trim().length > 0 && !VIDEO_EXT_RE.test(u.trim());
+
 async function getNextId(collection: any): Promise<number> {
   const last = await collection.find().sort({ id: -1 }).limit(1).toArray();
   return last.length > 0 && typeof last[0].id === "number" ? last[0].id + 1 : 1;
@@ -77,12 +81,13 @@ export async function GET(
     const roleName = user.role?.name?.toLowerCase() || "";
     const isAdmin = roleName === "admin" || roleName === "superadmin";
 
-    const isCustomer = conversation.customerId === user.id;
-    let isSeller = conversation.sellerUserId === user.id;
+    const currentUserId = Number(user.id);
+    const isCustomer = conversation.customerId != null && Number(conversation.customerId) === currentUserId;
+    let isSeller = conversation.sellerUserId != null && Number(conversation.sellerUserId) === currentUserId;
 
     if (!isSeller && !isAdmin) {
-      const sellerDoc = await db.collection("sellers").findOne({ userId: user.id });
-      if (sellerDoc && sellerDoc.id === conversation.sellerId) {
+      const sellerDoc = await db.collection("sellers").findOne({ userId: currentUserId });
+      if (sellerDoc && Number(sellerDoc.id) === Number(conversation.sellerId)) {
         isSeller = true;
       }
     }
@@ -188,13 +193,14 @@ export async function POST(
     const roleName = user.role?.name?.toLowerCase() || "";
     const isAdmin = roleName === "admin" || roleName === "superadmin";
 
-    const isCustomer = conversation.customerId === user.id;
-    let isSeller = conversation.sellerUserId === user.id;
+    const currentUserId = Number(user.id);
+    const isCustomer = conversation.customerId != null && Number(conversation.customerId) === currentUserId;
+    let isSeller = conversation.sellerUserId != null && Number(conversation.sellerUserId) === currentUserId;
     let sellerDoc: any = null;
 
     if (!isSeller && !isAdmin) {
-      sellerDoc = await db.collection("sellers").findOne({ userId: user.id });
-      if (sellerDoc && sellerDoc.id === conversation.sellerId) {
+      sellerDoc = await db.collection("sellers").findOne({ userId: currentUserId });
+      if (sellerDoc && Number(sellerDoc.id) === Number(conversation.sellerId)) {
         isSeller = true;
       }
     }
@@ -267,11 +273,27 @@ export async function POST(
       mediaType = "image";
     }
 
+    // Sanitize productContext.image so video URLs are never stored as product thumbnails
+    let safeProductImage: string | null = null;
+    if (productContext) {
+      if (isImageUrl(productContext.image)) {
+        safeProductImage = productContext.image.trim();
+      } else if (productContext.id) {
+        const prodImgs = await db.collection("productimage").find({ productId: Number(productContext.id) }).toArray();
+        safeProductImage =
+          prodImgs.find((img: any) => img?.primary && isImageUrl(img?.url))?.url ||
+          prodImgs.find((img: any) => isImageUrl(img?.url))?.url ||
+          "/placeholder.png";
+      } else {
+        safeProductImage = "/placeholder.png";
+      }
+    }
+
     const newId = await getNextId(db.collection("messages"));
     const messageDoc: any = {
       id: newId,
       conversationId: conversationId,
-      senderId: user.id,
+      senderId: currentUserId,
       receiverId: receiverId,
       senderRole: senderRole,
       isInternalAdminNote: isInternalAdminNote,
@@ -283,7 +305,7 @@ export async function POST(
         id: productContext.id,
         title: productContext.title,
         slug: productContext.slug,
-        image: productContext.image,
+        image: safeProductImage || "/placeholder.png",
         price: Number(productContext.price || 0),
       } : null,
       orderContext: orderContext ? {

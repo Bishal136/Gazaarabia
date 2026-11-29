@@ -2004,21 +2004,36 @@ export default function ProductDetails({ initialProduct }: { initialProduct?: an
           )}
 
           {/* Floating Customer-to-Seller Chat Drawer */}
-          {chatDrawerOpen && product && (
-            <CustomerChatDrawer
-              isOpen={chatDrawerOpen}
-              onClose={() => setChatDrawerOpen(false)}
-              sellerId={product?.sellerId || product?.seller?.id || 1}
-              sellerName={sellerName}
-              initialProduct={{
-                id: product.id,
-                title: product.title,
-                slug: product.slug,
-                image: mediaList[0]?.url || product.productimage?.[0]?.url || product.image || "/placeholder.png",
-                price: displayPrice,
-              }}
-            />
-          )}
+          {chatDrawerOpen && product && (() => {
+            const firstImageMedia = mediaList.find((m) => m.type === "image" && m.url);
+            const fallbackProductImg = Array.isArray(product.productimage)
+              ? product.productimage
+                  .map((img: any) => (typeof img === "string" ? img : img?.url))
+                  .find((u: any) => typeof u === "string" && u.trim() && !isMediaVideo(u))
+              : null;
+            const safeChatProductImage =
+              firstImageMedia?.url ||
+              (mediaList[0]?.coverImage && !isMediaVideo(mediaList[0].coverImage) ? mediaList[0].coverImage : null) ||
+              fallbackProductImg ||
+              (product.image && !isMediaVideo(product.image) ? product.image : null) ||
+              "/placeholder.png";
+
+            return (
+              <CustomerChatDrawer
+                isOpen={chatDrawerOpen}
+                onClose={() => setChatDrawerOpen(false)}
+                sellerId={product?.sellerId || product?.seller?.id || 1}
+                sellerName={sellerName}
+                initialProduct={{
+                  id: product.id,
+                  title: product.title,
+                  slug: product.slug,
+                  image: safeChatProductImage,
+                  price: displayPrice,
+                }}
+              />
+            );
+          })()}
 
           {/* Popup Error Alert */}
           {errorMsg && <ErrorAlert message={errorMsg} onClose={() => setErrorMsg(null)} />}
