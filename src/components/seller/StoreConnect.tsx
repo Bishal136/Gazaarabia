@@ -4,11 +4,13 @@
 
 import { useState, useEffect } from 'react'
 import type { StoreType } from '@/types/store'
+import CustomApiPanel from '@/components/seller/CustomApiPanel'
 import {
   Store,
   Link as LinkIcon,
   RefreshCw,
   Key,
+  KeyRound,
   Globe,
   ShieldCheck,
   AlertCircle,
@@ -17,6 +19,8 @@ import {
   Settings,
   Database
 } from 'lucide-react'
+
+type PlatformSelection = StoreType | 'custom_api' | ''
 
 interface Props {
   sellerId: number
@@ -38,7 +42,7 @@ interface SyncResult {
 }
 
 export default function StoreConnect({ sellerId, token }: Props) {
-  const [storeType, setStoreType] = useState<StoreType | ''>('')
+  const [storeType, setStoreType] = useState<PlatformSelection>('')
   const [form, setForm] = useState<FormState>({})
   const [loading, setLoading] = useState(false)
   const [fetching, setFetching] = useState(true)
@@ -49,19 +53,28 @@ export default function StoreConnect({ sellerId, token }: Props) {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    fetchStatus()
+    const params =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+    const requestedPlatform = params?.get('tab') || params?.get('platform')
+    const preferCustomApi = requestedPlatform === 'custom_api'
+    if (preferCustomApi) {
+      setStoreType('custom_api')
+    }
+    fetchStatus(preferCustomApi)
   }, [sellerId])
 
-  async function fetchStatus() {
+  async function fetchStatus(preferCustomApi = false) {
     try {
       const res = await fetch(`/api/seller/store/status?sellerId=${sellerId}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       })
       const data = await res.json()
       setWooWebhookUrl(data.wooWebhookUrl ?? null)
-      // Shopify is handled by the dedicated OAuth app — this form is WooCommerce only.
+      // Shopify is handled by the dedicated OAuth app — this form configures WooCommerce or Custom Website API.
       if (data.storeType === 'woocommerce') {
-        setStoreType(data.storeType)
+        if (!preferCustomApi) {
+          setStoreType(data.storeType)
+        }
         setIsConnected(true)
         setLastSynced(data.lastSyncedAt)
         setForm({
@@ -153,7 +166,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
   }
 
   return (
-    <div className="bg-white rounded-3xl border border-gray-100 shadow-2xl shadow-gray-200/50 overflow-hidden w-full max-w-2xl transition-all duration-300">
+    <div className={`bg-white rounded-3xl border border-gray-100 shadow-2xl shadow-gray-200/50 overflow-hidden w-full transition-all duration-300 ${storeType === 'custom_api' ? 'max-w-4xl' : 'max-w-2xl'}`}>
       {/* Premium Header */}
       <div className="p-8 bg-gradient-to-br from-gray-50 to-white border-b border-gray-100">
         <div className="flex items-center justify-between">
@@ -167,7 +180,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
                 <span className="text-sm text-gray-500">Integrate and automate your product catalog</span>
                 {isConnected && (
                   <span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-600 text-[10px] font-bold uppercase tracking-wider rounded-full border border-emerald-100">
-                    <CheckCircle2 size={10} /> Connected
+                    <CheckCircle2 size={10} /> {storeType === 'custom_api' ? 'WooCommerce Connected' : 'Connected'}
                   </span>
                 )}
               </div>
@@ -189,7 +202,8 @@ export default function StoreConnect({ sellerId, token }: Props) {
             </label>
             {storeType && (
               <button
-                onClick={() => { setStoreType(''); setIsConnected(false); }}
+                type="button"
+                onClick={() => { setStoreType(''); setMessage(''); }}
                 className="text-xs text-blue-600 hover:underline font-semibold"
               >
                 Change Platform
@@ -199,41 +213,102 @@ export default function StoreConnect({ sellerId, token }: Props) {
 
           {!storeType ? (
             <div className="space-y-4">
-              <button
-                onClick={() => setStoreType('woocommerce')}
-                className="group relative flex w-full flex-col items-center justify-center gap-4 p-8 rounded-3xl border-2 border-gray-100 hover:border-purple-500 hover:bg-purple-50/30 transition-all duration-300 hover:shadow-xl hover:shadow-purple-100/50"
-              >
-                <div className="p-4 rounded-2xl bg-gray-50 group-hover:bg-purple-600 group-hover:text-white text-gray-400 transition-all duration-300">
-                  <LinkIcon size={32} />
-                </div>
-                <div className="text-center">
-                  <span className="block font-bold text-gray-900">WooCommerce</span>
-                  <span className="text-xs text-gray-400 mt-1">Connect via REST API</span>
-                </div>
-              </button>
-              <p className="text-xs text-gray-400 text-center">
-                Using <span className="font-semibold text-gray-600">Shopify</span>? Install the Gazaarabia
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <button
+                  type="button"
+                  onClick={() => { setMessage(''); setStoreType('woocommerce'); }}
+                  className="group relative flex w-full flex-col items-center justify-center gap-4 p-7 rounded-3xl border-2 border-gray-100 hover:border-purple-500 hover:bg-purple-50/30 transition-all duration-300 hover:shadow-xl hover:shadow-purple-100/50"
+                >
+                  {isConnected && (
+                    <span className="absolute top-3.5 right-3.5 inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wider rounded-full border border-emerald-200">
+                      <CheckCircle2 size={10} /> Connected
+                    </span>
+                  )}
+                  <div className="p-4 rounded-2xl bg-gray-50 group-hover:bg-purple-600 group-hover:text-white text-gray-400 transition-all duration-300">
+                    <LinkIcon size={30} />
+                  </div>
+                  <div className="text-center">
+                    <span className="block font-bold text-gray-900">WooCommerce</span>
+                    <span className="block text-xs text-gray-500 mt-1">REST API — WordPress store sync</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setMessage(''); setStoreType('custom_api'); }}
+                  className="group relative flex w-full flex-col items-center justify-center gap-4 p-7 rounded-3xl border-2 border-gray-100 hover:border-indigo-500 hover:bg-indigo-50/30 transition-all duration-300 hover:shadow-xl hover:shadow-indigo-100/50"
+                >
+                  <span className="absolute top-3.5 right-3.5 px-2 py-0.5 bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase tracking-wider rounded-full border border-indigo-200">
+                    X-API-Key
+                  </span>
+                  <div className="p-4 rounded-2xl bg-gray-50 group-hover:bg-indigo-600 group-hover:text-white text-gray-400 transition-all duration-300">
+                    <KeyRound size={30} />
+                  </div>
+                  <div className="text-center">
+                    <span className="block font-bold text-gray-900">Custom Website API</span>
+                    <span className="block text-xs text-gray-500 mt-1">
+                      X-API-Key — Push from Laravel/Node/Magento/ERP
+                    </span>
+                  </div>
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-emerald-50/60 border border-emerald-100 px-4 py-3 text-xs text-gray-600 text-center">
+                Using <span className="font-semibold text-emerald-700">Shopify</span>? Install the Gazaarabia
                 Shopify app from your Shopify admin — it connects automatically.
-              </p>
+              </div>
             </div>
           ) : (
-            <div className="p-4 rounded-2xl border-2 flex items-center justify-between border-purple-100 bg-purple-50/30">
+            <div
+              className={`p-4 rounded-2xl border-2 flex items-center justify-between ${
+                storeType === 'custom_api'
+                  ? 'border-indigo-100 bg-indigo-50/30'
+                  : 'border-purple-100 bg-purple-50/30'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-purple-600 text-white">
-                  <LinkIcon size={20} />
+                <div
+                  className={`p-2 rounded-lg text-white ${
+                    storeType === 'custom_api' ? 'bg-indigo-600' : 'bg-purple-600'
+                  }`}
+                >
+                  {storeType === 'custom_api' ? <KeyRound size={20} /> : <LinkIcon size={20} />}
                 </div>
                 <div>
-                  <p className="font-bold text-gray-900 capitalize">{storeType}</p>
-                  <p className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider">Active Selection</p>
+                  <p className="font-bold text-gray-900">
+                    {storeType === 'custom_api'
+                      ? 'Custom Website API'
+                      : storeType === 'woocommerce'
+                      ? 'WooCommerce'
+                      : storeType}
+                  </p>
+                  <p className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider">
+                    {storeType === 'custom_api'
+                      ? 'X-API-Key Inbound Sync'
+                      : 'Active Selection'}
+                  </p>
                 </div>
               </div>
-              <CheckCircle2 size={24} className="text-purple-500" />
+              <CheckCircle2
+                size={24}
+                className={storeType === 'custom_api' ? 'text-indigo-500' : 'text-purple-500'}
+              />
             </div>
           )}
         </div>
 
         {/* Step 2: Configuration */}
-        {storeType && (
+        {storeType === 'custom_api' && (
+          <div className="space-y-6 animate-fadeIn">
+            <label className="text-sm font-bold text-gray-700 flex items-center gap-2">
+              <Settings size={18} className="text-indigo-500" />
+              2. API Keys &amp; Developer Quickstart
+            </label>
+            <CustomApiPanel token={token} />
+          </div>
+        )}
+
+        {storeType && storeType !== 'custom_api' && (
           <div className="space-y-6 animate-fadeIn">
             <label className="text-sm font-bold text-gray-700 flex items-center gap-2">
               <Settings size={18} className="text-blue-500" />
@@ -346,7 +421,7 @@ export default function StoreConnect({ sellerId, token }: Props) {
         )}
 
         {/* Status Messages */}
-        {message && (
+        {storeType !== 'custom_api' && message && (
           <div className={`p-5 rounded-2xl flex items-center gap-4 text-sm font-bold border-2 animate-fadeIn ${message.includes('❌') ? 'bg-red-50 text-red-700 border-red-100' :
             message.includes('⏳') ? 'bg-blue-50 text-blue-700 border-blue-100' :
               'bg-emerald-50 text-emerald-700 border-emerald-100'
@@ -363,13 +438,13 @@ export default function StoreConnect({ sellerId, token }: Props) {
         )}
 
         {!storeType && (
-          <div className="flex flex-col items-center justify-center py-12 text-center space-y-4">
+          <div className="flex flex-col items-center justify-center py-8 text-center space-y-4">
             <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center">
               <ShoppingBag size={40} className="text-gray-200" />
             </div>
             <div>
               <p className="text-gray-900 font-bold">No Platform Selected</p>
-              <p className="text-sm text-gray-400 mt-1 max-w-[280px]">Choose Shopify or WooCommerce above to begin your inventory synchronization</p>
+              <p className="text-sm text-gray-400 mt-1 max-w-[300px]">Choose WooCommerce or Custom Website API above to begin your inventory synchronization</p>
             </div>
           </div>
         )}

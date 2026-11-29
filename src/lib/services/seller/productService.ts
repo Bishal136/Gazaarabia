@@ -1,6 +1,17 @@
 export const productService = {
   // async getAll(token: string, search?: string, page: number = 1, pageSize: number = 20) {
-  async getAll(token: string, filters: { search?: string; status?: string; categoryId?: string; brandId?: string; page?: number; limit?: number } = {}) {
+  async getAll(
+    token: string,
+    filters: {
+      search?: string;
+      status?: string;
+      categoryId?: string;
+      brandId?: string;
+      source?: string;
+      page?: number;
+      limit?: number;
+    } = {}
+  ) {
     try {
       let url = `/api/seller/products?`;
       const params = new URLSearchParams();
@@ -8,6 +19,7 @@ export const productService = {
       if (filters.status) params.append("status", filters.status);
       if (filters.categoryId) params.append("categoryId", filters.categoryId);
       if (filters.brandId) params.append("brandId", filters.brandId);
+      if (filters.source) params.append("source", filters.source);
       if (filters.page) params.append("page", String(filters.page));
       if (filters.limit) params.append("limit", String(filters.limit));
 
