@@ -812,26 +812,57 @@ function normalizePrismaConnectRelations(data: Record<string, any>) {
 export async function getNextAtomicSequence(db: any, colName: string, step = 1): Promise<number> {
   const countersCol = db.collection("__system_counters");
 
-  const res = await countersCol.findOneAndUpdate(
-    { _id: colName },
-    { $inc: { seq: step } },
-    { upsert: false, returnDocument: "after" }
-  );
+  // Always check actual max numeric `id` in the collection so __system_counters
+  // stays caught up with legacy routes that allocate IDs via `max(id) + 1`.
+  const lastDoc = await db
+    .collection(colName)
+    .find({ id: { $type: "number" } })
+    .sort({ id: -1 })
+    .limit(1)
+    .project({ id: 1 })
+    .toArray();
+  const currentMax =
+    lastDoc.length > 0 && typeof lastDoc[0].id === "number" ? lastDoc[0].id : 0;
 
-  let seq = (res && typeof res.seq === "number") ? res.seq : res?.value?.seq;
-
-  // Initialize counter if not yet present
-  if (seq === undefined || seq === null) {
-    const lastDoc = await db.collection(colName).find().sort({ id: -1 }).limit(1).toArray();
-    const currentMax = lastDoc.length > 0 && typeof lastDoc[0].id === "number" ? lastDoc[0].id : 0;
-    const targetSeq = currentMax + step;
-
+  try {
     await countersCol.updateOne(
       { _id: colName },
-      { $set: { seq: targetSeq } },
+      { $max: { seq: currentMax } },
       { upsert: true }
     );
-    seq = targetSeq;
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      await countersCol.updateOne(
+        { _id: colName },
+        { $max: { seq: currentMax } }
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  let res: any;
+  try {
+    res = await countersCol.findOneAndUpdate(
+      { _id: colName },
+      { $inc: { seq: step } },
+      { upsert: true, returnDocument: "after" }
+    );
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      res = await countersCol.findOneAndUpdate(
+        { _id: colName },
+        { $inc: { seq: step } },
+        { upsert: false, returnDocument: "after" }
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  const seq = res && typeof res.seq === "number" ? res.seq : res?.value?.seq;
+  if (typeof seq !== "number") {
+    throw new Error(`Failed to allocate atomic sequence for ${colName}`);
   }
 
   return seq;
