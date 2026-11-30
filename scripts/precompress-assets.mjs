@@ -20,7 +20,8 @@ function getAllFiles(dirPath, arrayOfFiles = []) {
 }
 
 try {
-  const targetDir = path.resolve('.next/static');
+  const distDir = process.env.NEXT_DIST_DIR || '.next';
+  const targetDir = path.resolve(distDir, 'static');
   if (fs.existsSync(targetDir)) {
     console.log('Pre-compressing static assets with Gzip and Brotli for Nginx gzip_static / brotli_static...');
     const allFiles = getAllFiles(targetDir);

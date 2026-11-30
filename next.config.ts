@@ -8,6 +8,7 @@ const isProd = process.env.NODE_ENV === "production";
  * Compatible with Next.js 13 / 14 (App Router or Pages)
  */
 const nextConfig: NextConfig = {
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   poweredByHeader: false, // Remove X-Powered-By header
   typescript: {
