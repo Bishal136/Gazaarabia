@@ -1,0 +1,417 @@
+{
+  "info": {
+    "name": "Gazaarabia Direct Guest Checkout & Order Tracking QA",
+    "description": "End-to-end Postman CLI verification suite for account-free UK Guest Checkout, pricing/shipping tamper resistance, idempotency, GDPR-safe order tracking, GC-01 IDOR protection, and Admin order lifecycle transitions.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3099" },
+    { "key": "productId", "value": "223" },
+    { "key": "variantId", "value": "2048" },
+    { "key": "colorId", "value": "2" },
+    { "key": "sizeId", "value": "8" },
+    { "key": "idempotencyKey", "value": "qa-guest-idem-default" },
+    { "key": "guestEmail", "value": "qa-guest-checkout@example.invalid" },
+    { "key": "adminJwt", "value": "" },
+    { "key": "guestOrderNumber", "value": "" },
+    { "key": "guestOrderId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Guest Checkout Validation Rejects Missing UK Fields (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 400 Bad Request', function () {",
+              "  pm.response.to.have.status(400);",
+              "});",
+              "const json = pm.response.json();",
+              "pm.test('Response indicates failure with validation errors', function () {",
+              "  pm.expect(json.success).to.eql(false);",
+              "  pm.expect(json.errors).to.be.an('array').that.is.not.empty;",
+              "});",
+              "pm.test('Mentions missing phone and postal code', function () {",
+              "  const joined = (json.errors || []).join(' ').toLowerCase();",
+              "  pm.expect(joined).to.include('phone');",
+              "  pm.expect(joined).to.include('postal');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"address\": {\n    \"email\": \"{{guestEmail}}\",\n    \"firstName\": \"Amina\",\n    \"lastName\": \"Hassan\",\n    \"address1\": \"42 Brick Lane\",\n    \"city\": \"London\",\n    \"country\": \"United Kingdom\"\n  },\n  \"orderItems\": [\n    {\n      \"productId\": {{productId}},\n      \"variantId\": {{variantId}},\n      \"quantity\": 1\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"cod\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/front-end/guest-checkout",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "front-end", "guest-checkout"]
+        }
+      }
+    },
+    {
+      "name": "2. Guest Checkout Valid UK COD Order with Tampered Price & Shipping (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 201 Created', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "const json = pm.response.json();",
+              "const order = json && json.data && json.data.order;",
+              "pm.test('Returns success and GA-XXXX-XXXX orderNumber', function () {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(order).to.be.an('object');",
+              "  pm.expect(order.orderNumber).to.match(/^GA-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/);",
+              "  pm.expect(order.id).to.be.a('number');",
+              "});",
+              "pm.test('Server recomputes item price & shipping (ignores tampered price=1 & shippingCost=0)', function () {",
+              "  pm.expect(order.subtotal).to.be.above(1);",
+              "  pm.expect(order.shippingCost).to.be.above(0);",
+              "  pm.expect(order.totalAmount).to.be.above(10);",
+              "  pm.expect(Number((order.subtotal + order.shippingCost - (order.discountTotal || 0) + (order.charityAmount || 0)).toFixed(2))).to.eql(Number(order.totalAmount.toFixed(2)));",
+              "});",
+              "if (order && order.orderNumber) {",
+              "  pm.collectionVariables.set('guestOrderNumber', order.orderNumber);",
+              "}",
+              "if (order && order.id) {",
+              "  pm.collectionVariables.set('guestOrderId', String(order.id));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"address\": {\n    \"email\": \"{{guestEmail}}\",\n    \"phone\": \"+44 7700 900123\",\n    \"firstName\": \"Amina\",\n    \"lastName\": \"Hassan\",\n    \"address1\": \"42 Brick Lane\",\n    \"address2\": \"Flat 3B\",\n    \"city\": \"London\",\n    \"country\": \"United Kingdom\",\n    \"postalCode\": \"E1 6RF\"\n  },\n  \"deliveryNotes\": \"Leave safely with reception\",\n  \"marketingOptIn\": false,\n  \"shippingCost\": 0,\n  \"totalAmount\": 1,\n  \"orderItems\": [\n    {\n      \"productId\": {{productId}},\n      \"variantId\": {{variantId}},\n      \"colorId\": {{colorId}},\n      \"sizeId\": {{sizeId}},\n      \"quantity\": 1,\n      \"price\": 1,\n      \"subtotal\": 1\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"cod\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/front-end/guest-checkout",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "front-end", "guest-checkout"]
+        }
+      }
+    },
+    {
+      "name": "3. Guest Checkout Idempotency Replay Returns Same Order (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200 OK on replay', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const json = pm.response.json();",
+              "pm.test('Returns idempotent=true and exact same orderNumber & orderId', function () {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(json.idempotent).to.eql(true);",
+              "  pm.expect(json.data.order.orderNumber).to.eql(pm.collectionVariables.get('guestOrderNumber'));",
+              "  pm.expect(String(json.data.order.id)).to.eql(pm.collectionVariables.get('guestOrderId'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"address\": {\n    \"email\": \"{{guestEmail}}\",\n    \"phone\": \"+44 7700 900123\",\n    \"firstName\": \"Amina\",\n    \"lastName\": \"Hassan\",\n    \"address1\": \"42 Brick Lane\",\n    \"address2\": \"Flat 3B\",\n    \"city\": \"London\",\n    \"country\": \"United Kingdom\",\n    \"postalCode\": \"E1 6RF\"\n  },\n  \"deliveryNotes\": \"Leave safely with reception\",\n  \"marketingOptIn\": false,\n  \"shippingCost\": 0,\n  \"totalAmount\": 1,\n  \"orderItems\": [\n    {\n      \"productId\": {{productId}},\n      \"variantId\": {{variantId}},\n      \"colorId\": {{colorId}},\n      \"sizeId\": {{sizeId}},\n      \"quantity\": 1,\n      \"price\": 1,\n      \"subtotal\": 1\n    }\n  ],\n  \"payment\": {\n    \"paymentMethod\": \"cod\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/front-end/guest-checkout",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "front-end", "guest-checkout"]
+        }
+      }
+    },
+    {
+      "name": "4. Track Order Rejects Sequential Numeric ID (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 400 Bad Request for numeric ID', function () {",
+              "  pm.response.to.have.status(400);",
+              "});",
+              "const json = pm.response.json();",
+              "pm.test('Returns failure response', function () {",
+              "  pm.expect(json.success).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/front-end/orders/track?orderId=1054",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "front-end", "orders", "track"],
+          "query": [
+            { "key": "orderId", "value": "1054" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Track Guest Order Returns UK GDPR Masked Summary (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const json = pm.response.json();",
+              "const data = json.data;",
+              "const rawText = pm.response.text();",
+              "pm.test('Matches created guest orderNumber and has valid items[]', function () {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(data.orderNumber).to.eql(pm.collectionVariables.get('guestOrderNumber'));",
+              "  pm.expect(data.items).to.be.an('array').with.lengthOf.at.least(1);",
+              "  pm.expect(data.items[0].title).to.be.a('string').and.not.be.empty;",
+              "  pm.expect(data.items[0].price).to.be.above(1);",
+              "});",
+              "pm.test('Masks UK postcode with *** and leaks zero raw PII', function () {",
+              "  pm.expect(data.deliverySummary).to.be.an('object');",
+              "  pm.expect(data.deliverySummary.maskedPostcode).to.include('***');",
+              "  pm.expect(rawText).to.not.include('42 Brick Lane');",
+              "  pm.expect(rawText).to.not.include('7700 900123');",
+              "  pm.expect(rawText).to.not.include(pm.variables.get('guestEmail'));",
+              "  pm.expect(data).to.not.have.property('address1');",
+              "  pm.expect(data).to.not.have.property('phone');",
+              "  pm.expect(data).to.not.have.property('guestEmail');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/front-end/orders/track?orderId={{guestOrderNumber}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "front-end", "orders", "track"],
+          "query": [
+            { "key": "orderId", "value": "{{guestOrderNumber}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. GC-01 IDOR Blocked on /orders/[id]?userId=1 Without JWT (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 401 Unauthorized without JWT', function () {",
+              "  pm.response.to.have.status(401);",
+              "});",
+              "const json = pm.response.json();",
+              "pm.test('Returns Unauthorized failure response', function () {",
+              "  pm.expect(json.success).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/front-end/orders/{{guestOrderId}}?userId=1",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "front-end", "orders", "{{guestOrderId}}"],
+          "query": [
+            { "key": "userId", "value": "1" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "7a. Admin Order Update -> processing (200, null-user safe)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const json = pm.response.json();",
+              "pm.test('Order transitioned to processing with userId null', function () {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(json.order.status).to.eql('processing');",
+              "  pm.expect(json.order.userId).to.eql(null);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{adminJwt}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"orderId\": \"{{guestOrderNumber}}\",\n  \"status\": \"processing\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/orders/update",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "orders", "update"]
+        }
+      }
+    },
+    {
+      "name": "7b. Admin Order Update -> shipped with Royal Mail Tracking (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const json = pm.response.json();",
+              "pm.test('Order transitioned to shipped with carrier & trackingNumber', function () {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(json.order.status).to.eql('shipped');",
+              "  pm.expect(json.order.carrier).to.eql('Royal Mail');",
+              "  pm.expect(json.order.trackingNumber).to.eql('GB999888777');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{adminJwt}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"orderId\": \"{{guestOrderNumber}}\",\n  \"status\": \"shipped\",\n  \"carrier\": \"Royal Mail\",\n  \"trackingNumber\": \"GB999888777\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/orders/update",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "orders", "update"]
+        }
+      }
+    },
+    {
+      "name": "7c. Admin Order Update -> delivered (200, preserves courier details)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const json = pm.response.json();",
+              "pm.test('Order transitioned to delivered and preserved Royal Mail tracking', function () {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(json.order.status).to.eql('delivered');",
+              "  pm.expect(json.order.carrier).to.eql('Royal Mail');",
+              "  pm.expect(json.order.trackingNumber).to.eql('GB999888777');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{adminJwt}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"orderId\": \"{{guestOrderNumber}}\",\n  \"status\": \"delivered\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/orders/update",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "orders", "update"]
+        }
+      }
+    },
+    {
+      "name": "8. Track Order Confirms Delivered Status & Royal Mail Tracking (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const json = pm.response.json();",
+              "const data = json.data;",
+              "pm.test('Confirms delivered status, Royal Mail carrier, and GB999888777 trackingNumber', function () {",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(data.status).to.eql('delivered');",
+              "  pm.expect(data.carrier).to.eql('Royal Mail');",
+              "  pm.expect(data.trackingNumber).to.eql('GB999888777');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/front-end/orders/track?orderId={{guestOrderNumber}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "front-end", "orders", "track"],
+          "query": [
+            { "key": "orderId", "value": "{{guestOrderNumber}}" }
+          ]
+        }
+      }
+    }
+  ]
+}

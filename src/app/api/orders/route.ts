@@ -268,11 +268,34 @@ async function hydrateOrdersWithReviews(db: MongoDb, orders: any[]) {
     const affUser = aff?.userId ? userMap.get(aff.userId) : null;
     const coupon = order.couponId ? couponMap.get(order.couponId) : null;
 
+    // Guest order metadata & safe customer fallback when userId === null --antigravity
+    const isGuestOrder = Boolean(order.isGuestOrder || !order.userId);
+    const fallbackName =
+      customer?.name ||
+      order.guestName ||
+      [order.firstName, order.lastName].filter(Boolean).join(" ").trim() ||
+      "Guest Customer";
+    const fallbackEmail =
+      customer?.email || order.guestEmail || order.email || "";
+    const fallbackPhone = order.guestPhone || order.phone || null;
+
     return {
       ...order,
+      orderNumber: order.orderNumber || null,
+      isGuestOrder,
+      guestEmail: order.guestEmail || null,
+      guestName: order.guestName || (isGuestOrder ? fallbackName : null),
+      guestPhone: fallbackPhone,
+      deliveryNotes: order.deliveryNotes || null,
+      customer: {
+        name: fallbackName,
+        email: fallbackEmail,
+        phone: fallbackPhone,
+        isGuest: isGuestOrder,
+      },
       user: customer
         ? { id: customer.id, name: customer.name, email: customer.email }
-        : null,
+        : { id: null, name: fallbackName, email: fallbackEmail },
       affiliate: aff
         ? {
             id: aff.id,
@@ -361,7 +384,13 @@ export async function GET(req: NextRequest) {
 
     if (search) {
       const regexCondition = { $regex: escapeRegex(search), $options: "i" };
+      // Support searching by guest orderNumber, guest name/email, and recipient fields --antigravity
       const orConditions: any[] = [
+        { orderNumber: regexCondition },
+        { guestName: regexCondition },
+        { guestEmail: regexCondition },
+        { firstName: regexCondition },
+        { lastName: regexCondition },
         { transactionId: regexCondition },
         { status: regexCondition },
         { paymentMethod: regexCondition },

@@ -5,6 +5,27 @@ export interface AttentionTask {
   task: string;
   action: string;
   href: string;
+  reason?: string;
+  priority?: "critical" | "high" | "medium" | "low";
+  category?:
+    | "orders"
+    | "returns"
+    | "inventory"
+    | "products"
+    | "messages"
+    | "reviews"
+    | "finance"
+    | "integrations"
+    | "profile";
+}
+
+export interface SellerAiAttentionResponse {
+  success: boolean;
+  summary: string;
+  tasks: AttentionTask[];
+  source: "ai" | "rules";
+  analyzedAt: string;
+  cached?: boolean;
 }
 
 export interface SellerDashboardData {
@@ -55,4 +76,13 @@ export interface SellerDashboardData {
 export const dashboardService = {
   getDashboard: (token: string): Promise<SellerDashboardData> =>
     apiFetch("/api/seller/dashboard", {}, token),
+  getAiAttention: (
+    token: string,
+    refresh = false
+  ): Promise<SellerAiAttentionResponse> =>
+    apiFetch(
+      `/api/seller/dashboard/ai-attention${refresh ? "?refresh=true" : ""}`,
+      {},
+      token
+    ),
 };

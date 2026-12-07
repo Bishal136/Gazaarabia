@@ -56,28 +56,33 @@ export default function SellerHeader({ onMenuToggle }: { onMenuToggle: () => voi
 
   const isCompact = pathname?.startsWith("/seller/messages");
 
+  // Keep sticky header at z-[45]: above page sticky sub-bars (z-40), below z-50+ modals, mobile overlay (z-[9998]), SellerSidebar (z-[9999]), and modal portals --antigravity
   return (
-    <header className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 px-5 sm:px-6 ${isCompact ? "py-2.5 shrink-0" : "py-4"} sticky top-0 z-50 backdrop-blur-md`}
+    <header
+      className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4 px-4 sm:px-6 ${
+        isCompact ? "py-2.5" : "py-3.5 sm:py-4"
+      } sticky top-0 z-[45] shrink-0 w-full min-w-0 backdrop-blur-md`}
       style={{
         backgroundColor: "rgba(255, 255, 255, 0.95)",
         borderBottom: "1px solid var(--soft-gray)",
         boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
       }}
     >
-      <div className="flex items-start sm:items-center gap-3">
+      <div className="flex items-start sm:items-center gap-3 min-w-0">
         <button
+          type="button"
           onClick={onMenuToggle}
-          className="md:hidden p-2 rounded-lg hover:bg-[var(--soft-gray)] transition"
+          className="md:hidden shrink-0 -ml-1 p-2 rounded-lg text-[var(--text-primary)] hover:bg-[var(--soft-gray)] transition"
           aria-label="Toggle Sidebar"
         >
           <Menu size={22} />
         </button>
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--text-primary)] tracking-tight">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-semibold text-[var(--text-primary)] tracking-tight leading-snug break-words">
             {current.title}
           </h1>
           {current.subtitle && (
-            <p className="text-sm text-[var(--text-muted)] mt-0.5 leading-tight">
+            <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5 leading-snug break-words">
               {current.subtitle}
             </p>
           )}
@@ -109,7 +114,7 @@ export default function SellerHeader({ onMenuToggle }: { onMenuToggle: () => voi
           /* Standard Link Button */
           <Link
             href={current.action.href}
-            className={`flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-md shadow-md transition
+            className={`inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-md shadow-md transition self-start sm:self-auto shrink-0 whitespace-nowrap
         ${current.action.type === "download"
                 ? "bg-blue-600 text-white hover:bg-blue-700"
                 : "bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-secondary)]"
@@ -125,8 +130,9 @@ export default function SellerHeader({ onMenuToggle }: { onMenuToggle: () => voi
         ) : (
           /* Modal-triggering Button */
           <button
+            type="button"
             onClick={handleActionClick}
-            className={`flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-md shadow-md transition
+            className={`inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-md shadow-md transition self-start sm:self-auto shrink-0 whitespace-nowrap
         ${current.action.type === "download"
                 ? "bg-blue-600 text-white hover:bg-blue-700"
                 : "bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-secondary)]"

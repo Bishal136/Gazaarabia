@@ -11,6 +11,11 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
+  // Close mobile sidebar drawer on route transitions so its backdrop never lingers --antigravity
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [pathname]);
+
   // Prevent background scroll when sidebar drawer is open on mobile OR on fixed-viewport chat page
   useEffect(() => {
     if (sidebarOpen || isFixedViewport) {
@@ -36,21 +41,21 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
         setCollapsed={setCollapsed}
       />
 
-      {/* Main Content Area */}
+      {/* Main Content Area: avoid relative z-10 stacking trap so modals/portals never layer behind SellerSidebar --antigravity */}
       <div
-        className={`flex flex-col flex-1 w-full min-w-0 relative z-10 transition-all duration-300 ease-in-out ${
+        className={`flex flex-col flex-1 min-w-0 transition-[margin-left] duration-300 ease-in-out ${
           isFixedViewport ? "h-dvh overflow-hidden" : "min-h-screen"
         } ${collapsed ? "md:ml-[80px]" : "md:ml-64"}`}
       >
         {/* Header */}
         <SellerHeader onMenuToggle={() => setSidebarOpen(!sidebarOpen)} />
 
-        {/* Main Area */}
+        {/* Main Area: use overflow-x-clip on scrollable pages so sticky elements stay viewport-bound without horizontal scroll --antigravity */}
         <main
           className={`flex-1 w-full min-w-0 bg-[#f5f6fa] ${
             isFixedViewport
               ? "min-h-0 p-2 sm:p-3 overflow-hidden flex flex-col"
-              : "p-2 sm:p-3 overflow-y-auto overflow-x-hidden"
+              : "p-2 sm:p-3 overflow-x-clip"
           }`}
         >
           {children}

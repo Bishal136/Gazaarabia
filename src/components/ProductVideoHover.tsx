@@ -37,40 +37,71 @@ export default function ProductVideoHover({
   const [hasError, setHasError] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // If no video URL or an error occurred while loading, render nothing
-  if (!videoUrl || hasError) {
-    return null;
-  }
+  const isDirect = Boolean(videoUrl && isDirectVideoFile(videoUrl));
+  const embedUrl = videoUrl && !isDirect ? getHoverEmbedVideoUrl(videoUrl) : null;
 
-  const isDirect = isDirectVideoFile(videoUrl);
-  const embedUrl = !isDirect ? getHoverEmbedVideoUrl(videoUrl) : null;
-
-  // Manage playback for direct HTML5 video
+  // Reset media error / play state when videoUrl changes (always run hooks unconditionally) --antigravity
   useEffect(() => {
-    if (!isDirect || !videoRef.current) return;
+    setHasError(false);
+    setIsPlaying(false);
+  }, [videoUrl]);
+
+  // Manage playback for direct HTML5 video (must execute before any early return) --antigravity
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoUrl || hasError || !isDirect || !videoEl) return;
+
+    let cancelled = false;
 
     if (isHovered) {
       // Begin playback on hover
-      const playPromise = videoRef.current.play();
+      const playPromise = videoEl.play();
       if (playPromise !== undefined) {
         playPromise
-          .then(() => setIsPlaying(true))
+          .then(() => {
+            if (!cancelled) setIsPlaying(true);
+          })
           .catch(() => {
             // Autoplay might be temporarily blocked or aborted if user rapidly leaves
-            setIsPlaying(false);
+            if (!cancelled) setIsPlaying(false);
           });
       }
     } else {
       // Pause and rewind to start when mouse leaves
       try {
-        videoRef.current.pause();
-        videoRef.current.currentTime = 0;
+        videoEl.pause();
+        videoEl.currentTime = 0;
       } catch {
         // Ignored
       }
       setIsPlaying(false);
     }
-  }, [isHovered, isDirect]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isHovered, isDirect, videoUrl, hasError]);
+
+  // If no video URL or an error occurred while loading, render nothing
+  if (!videoUrl || hasError) {
+    return null;
+  }
+
+  const trimmedClassName = className.trim().replace(/\s+/g, " ");
+  const videoClassName = [
+    "absolute inset-0 w-full h-full object-cover transition-opacity duration-300 pointer-events-none",
+    isHovered && isPlaying ? "opacity-100 z-10" : "opacity-0 z-0",
+    trimmedClassName,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const embedWrapperClassName = [
+    "absolute inset-0 w-full h-full overflow-hidden z-10 pointer-events-none bg-black transition-opacity duration-300",
+    trimmedClassName,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <>
@@ -83,21 +114,16 @@ export default function ProductVideoHover({
           loop
           playsInline
           preload="none"
+          suppressHydrationWarning
           onError={() => setHasError(true)}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 pointer-events-none ${
-            isHovered && isPlaying
-              ? "opacity-100 z-10"
-              : "opacity-0 z-0"
-          } ${className}`}
+          className={videoClassName}
         />
       )}
 
       {/* --- YouTube / Vimeo Embedded Video Player --- */}
       {/* Only rendered into DOM during active hover to save network bandwidth */}
       {!isDirect && embedUrl && isHovered && (
-        <div
-          className={`absolute inset-0 w-full h-full overflow-hidden z-10 pointer-events-none bg-black transition-opacity duration-300 ${className}`}
-        >
+        <div className={embedWrapperClassName}>
           <iframe
             src={embedUrl}
             className="w-full h-full scale-[1.35] pointer-events-none"

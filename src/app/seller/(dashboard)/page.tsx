@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
+import { ArrowRight, CheckCircle2, RefreshCw } from "lucide-react";
 import SellerLoader from "@/components/seller/SellerLoader";
 import { ROUTES } from "@/constants/routes";
 import {
+  AttentionTask,
   dashboardService,
+  SellerAiAttentionResponse,
   SellerDashboardData,
 } from "@/lib/services/seller/dashboardService";
 
@@ -37,11 +40,55 @@ function formatRelativeTime(dateString: string | null | undefined): string {
   return `${diffDays} days ago`;
 }
 
+const PRIORITY_META: Record<
+  NonNullable<AttentionTask["priority"]>,
+  { label: string; badgeClass: string; dotClass: string }
+> = {
+  critical: {
+    label: "Urgent",
+    badgeClass: "bg-rose-50 text-rose-700 border-rose-200/80",
+    dotClass: "bg-rose-500",
+  },
+  high: {
+    label: "High",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-200/80",
+    dotClass: "bg-amber-500",
+  },
+  medium: {
+    label: "Medium",
+    badgeClass: "bg-sky-50 text-sky-700 border-sky-200/80",
+    dotClass: "bg-sky-500",
+  },
+  low: {
+    label: "Tip",
+    badgeClass: "bg-gray-100 text-gray-600 border-gray-200/80",
+    dotClass: "bg-gray-400",
+  },
+};
+
+const CATEGORY_LABEL: Record<NonNullable<AttentionTask["category"]>, string> = {
+  orders: "Orders",
+  returns: "Returns",
+  inventory: "Inventory",
+  products: "Products",
+  messages: "Messages",
+  reviews: "Reviews",
+  finance: "Finance",
+  integrations: "Integrations",
+  profile: "Store Profile",
+};
+
+const SESSION_CACHE_KEY = "gaza_seller_ai_attention_v1";
+const CLIENT_CACHE_TTL_MS = 5 * 60 * 1000;
+
 export default function SellerDashboardPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
   const [data, setData] = useState<SellerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  // AI attention analysis state with browser sessionStorage cache to prevent redundant calls on navigation --antigravity
+  const [aiAttention, setAiAttention] = useState<SellerAiAttentionResponse | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
 
   // Authentication & authorization redirect
   useEffect(() => {
@@ -53,14 +100,63 @@ export default function SellerDashboardPage() {
     }
   }, [status, session?.user?.role, router]);
 
-  // Fetch real seller dashboard data from backend
+  const fetchAiAttention = useCallback(
+    async (token: string, refresh = false) => {
+      if (!refresh && typeof window !== "undefined") {
+        try {
+          const raw = sessionStorage.getItem(SESSION_CACHE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as {
+              expiresAt: number;
+              payload: SellerAiAttentionResponse;
+            };
+            if (parsed?.payload && Date.now() < parsed.expiresAt) {
+              setAiAttention(parsed.payload);
+              return;
+            }
+          }
+        } catch {
+          // Ignore storage read errors
+        }
+      }
+
+      try {
+        setAiLoading(true);
+        const res = await dashboardService.getAiAttention(token, refresh);
+        if (res && Array.isArray(res.tasks)) {
+          setAiAttention(res);
+          if (typeof window !== "undefined") {
+            try {
+              sessionStorage.setItem(
+                SESSION_CACHE_KEY,
+                JSON.stringify({
+                  expiresAt: Date.now() + CLIENT_CACHE_TTL_MS,
+                  payload: res,
+                })
+              );
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Seller AI attention fetch error:", err);
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    []
+  );
+
+  // Fetch real seller dashboard data + AI attention insights in parallel
   useEffect(() => {
     if (status !== "authenticated" || !session?.user?.token) return;
+    const token = session.user.token;
 
     const fetchDashboard = async () => {
       try {
         setLoading(true);
-        const result = await dashboardService.getDashboard(session.user.token);
+        const result = await dashboardService.getDashboard(token);
         setData(result);
       } catch (err) {
         console.error("Seller dashboard fetch error:", err);
@@ -70,7 +166,8 @@ export default function SellerDashboardPage() {
     };
 
     fetchDashboard();
-  }, [status, session?.user?.token]);
+    fetchAiAttention(token, false);
+  }, [status, session?.user?.token, fetchAiAttention]);
 
   if (loading) {
     return <SellerLoader />;
@@ -120,7 +217,9 @@ export default function SellerDashboardPage() {
       : `${storeConnection.storeType} connected`
     : "No store connected";
 
-  const attentionTasks = data.attentionTasks ?? [];
+  const attentionTasks: AttentionTask[] = aiAttention
+    ? aiAttention.tasks
+    : data.attentionTasks ?? [];
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1400px] mx-auto w-full space-y-6">
@@ -183,12 +282,35 @@ export default function SellerDashboardPage() {
 
       {/* ── MIDDLE ROW: Needs your attention & Available balance ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Left: Needs your attention (2 Columns Wide on Desktop) */}
+        {/* Left: Needs your attention — AI-prioritized store action center (2 Columns Wide on Desktop) --antigravity */}
         <div className="lg:col-span-2 bg-white rounded-2xl p-5 sm:p-6 border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.04)] flex flex-col justify-between">
           <div>
-            <h3 className="text-sm font-bold text-gray-900 tracking-tight mb-4">
-              Needs your attention
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-gray-900 tracking-tight">
+                Needs your attention
+              </h3>
+
+              <button
+                type="button"
+                disabled={aiLoading || !session?.user?.token}
+                onClick={() => {
+                  if (session?.user?.token) {
+                    fetchAiAttention(session.user.token, true);
+                  }
+                }}
+                title="Check for updated actions"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 border border-gray-200/80 transition disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw size={12} className={aiLoading ? "animate-spin" : ""} />
+                <span>{aiLoading ? "Checking..." : "Refresh"}</span>
+              </button>
+            </div>
+
+            {aiAttention?.summary && !aiLoading && (
+              <p className="text-xs text-gray-500 mb-3.5 leading-relaxed">
+                {aiAttention.summary}
+              </p>
+            )}
 
             {/* Table Header */}
             <div className="bg-[#f0f3f8] rounded-md px-4 py-2 flex items-center justify-between text-xs font-semibold text-gray-500">
@@ -198,24 +320,69 @@ export default function SellerDashboardPage() {
 
             {/* Tasks List */}
             <div className="divide-y divide-gray-100">
-              {attentionTasks.length > 0 ? (
-                attentionTasks.map((t) => (
-                  <div
-                    key={t.id}
-                    className="py-3.5 px-2 sm:px-4 flex items-center justify-between gap-4 text-xs sm:text-sm"
-                  >
-                    <span className="font-medium text-gray-900 leading-snug">{t.task}</span>
-                    <Link
-                      href={t.href}
-                      className="font-semibold text-gray-900 hover:text-[var(--brand-primary)] hover:underline transition-colors shrink-0"
+              {aiLoading && !aiAttention ? (
+                <div className="py-4 px-2 sm:px-4 space-y-3" aria-busy="true">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex items-center justify-between gap-4 animate-pulse py-1.5">
+                      <div className="space-y-1.5 flex-1">
+                        <div className="h-3.5 w-3/5 bg-gray-100 rounded" />
+                        <div className="h-2.5 w-2/5 bg-gray-100 rounded" />
+                      </div>
+                      <div className="h-3.5 w-20 bg-gray-100 rounded" />
+                    </div>
+                  ))}
+                </div>
+              ) : attentionTasks.length > 0 ? (
+                attentionTasks.map((t) => {
+                  const priorityInfo = t.priority ? PRIORITY_META[t.priority] : null;
+                  const categoryText = t.category ? CATEGORY_LABEL[t.category] : null;
+
+                  return (
+                    <div
+                      key={t.id}
+                      className="py-3.5 px-2 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 text-xs sm:text-sm hover:bg-gray-50/60 transition-colors rounded-lg"
                     >
-                      {t.action}
-                    </Link>
-                  </div>
-                ))
+                      <div className="min-w-0 space-y-1">
+                        {(priorityInfo || categoryText) && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {priorityInfo && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border leading-none ${priorityInfo.badgeClass}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${priorityInfo.dotClass}`} />
+                                {priorityInfo.label}
+                              </span>
+                            )}
+                            {categoryText && (
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                                {categoryText}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className="font-semibold text-gray-900 leading-snug">{t.task}</p>
+                        {t.reason && (
+                          <p className="text-xs text-gray-500 leading-relaxed">{t.reason}</p>
+                        )}
+                      </div>
+
+                      <Link
+                        href={t.href}
+                        className="inline-flex items-center gap-1 font-semibold text-xs sm:text-sm text-gray-900 hover:text-[var(--brand-primary)] transition-colors shrink-0 self-start sm:self-center group"
+                      >
+                        <span>{t.action}</span>
+                        <ArrowRight
+                          size={14}
+                          className="transition-transform group-hover:translate-x-0.5"
+                        />
+                      </Link>
+                    </div>
+                  );
+                })
               ) : (
-                <div className="py-8 text-center text-xs text-gray-400">
-                  All caught up! No urgent tasks require your attention.
+                <div className="py-8 flex flex-col items-center justify-center gap-2 text-center text-xs text-gray-400">
+                  <CheckCircle2 size={20} className="text-emerald-500" />
+                  <span>All caught up! No urgent tasks require your attention.</span>
                 </div>
               )}
             </div>

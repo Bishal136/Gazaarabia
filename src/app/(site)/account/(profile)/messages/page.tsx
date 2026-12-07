@@ -398,9 +398,9 @@ export default function CustomerMessagesPage() {
                         : "hover:bg-gray-50/80"
                     }`}
                   >
-                    {/* Seller Icon — changed color from yellow bg-amber-50/border-amber-200 to Gazaarabia theme (#f5f3ef + #0a0808) --antigravity */}
+                    {/* Seller Icon — changed color to match Gazaarabia neutral theme (var(--surface-muted) #F3F4F6 + #0a0808) --antigravity */}
                     <div className="relative shrink-0">
-                      <div className="w-10 h-10 rounded-2xl bg-[#f5f3ef] text-[#0a0808] font-bold text-sm flex items-center justify-center border border-stone-200 shadow-2xs">
+                      <div className="w-10 h-10 rounded-2xl bg-[var(--surface-muted)] text-[#0a0808] font-bold text-sm flex items-center justify-center border border-gray-200 shadow-2xs">
                         <Store size={18} />
                       </div>
                       {conv.unreadCount > 0 && (
@@ -475,8 +475,8 @@ export default function CustomerMessagesPage() {
                     <ChevronLeft size={20} />
                   </button>
 
-                  {/* Chat Header Store Icon — changed color from bg-amber-50/border-amber-200 to Gazaarabia theme (#f5f3ef + #0a0808) --antigravity */}
-                  <div className="w-9 h-9 rounded-2xl bg-[#f5f3ef] text-[#0a0808] font-bold text-sm flex items-center justify-center border border-stone-200 shadow-2xs shrink-0">
+                  {/* Chat Header Store Icon — changed color to match Gazaarabia neutral theme (var(--surface-muted) #F3F4F6 + #0a0808) --antigravity */}
+                  <div className="w-9 h-9 rounded-2xl bg-[var(--surface-muted)] text-[#0a0808] font-bold text-sm flex items-center justify-center border border-gray-200 shadow-2xs shrink-0">
                     <Store size={17} />
                   </div>
                   <div className="min-w-0">

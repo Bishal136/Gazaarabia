@@ -77,7 +77,8 @@ export async function generateStructuredJson<T>(
   prompt: string,
   systemInstruction?: string,
   timeoutMs = 15000,
-  modelOverride?: string
+  modelOverride?: string,
+  options?: { maxOutputTokens?: number; thinkingBudget?: number }
 ): Promise<T | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -85,7 +86,11 @@ export async function generateStructuredJson<T>(
   }
 
   const primaryModel = modelOverride || getGeminiModelName();
-  const modelsToTry = [primaryModel, "gemini-3.8-flash", "gemini-4-hydrogen"].filter((v, i, a) => a.indexOf(v) === i);
+  const modelsToTry = [
+    primaryModel,
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+  ].filter((v, i, a) => a.indexOf(v) === i);
 
   for (const model of modelsToTry) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
@@ -94,35 +99,35 @@ export async function generateStructuredJson<T>(
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const contents: any[] = [];
-      if (systemInstruction) {
-        contents.push({
-          role: "user",
-          parts: [{ text: `SYSTEM INSTRUCTIONS:\n${systemInstruction}` }],
-        });
-        contents.push({
-          role: "model",
-          parts: [{ text: "Understood. I will strictly follow these instructions and output only valid JSON." }],
-        });
-      }
+      const requestBody: Record<string, any> = {
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: prompt }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          ...(options?.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}),
+          ...(options?.thinkingBudget !== undefined
+            ? { thinkingConfig: { thinkingBudget: options.thinkingBudget } }
+            : {}),
+        },
+      };
 
-      contents.push({
-        role: "user",
-        parts: [{ text: prompt }],
-      });
+      if (systemInstruction) {
+        requestBody.systemInstruction = {
+          parts: [{ text: systemInstruction }],
+        };
+      }
 
       const response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          contents,
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: "application/json",
-          },
-        }),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
 

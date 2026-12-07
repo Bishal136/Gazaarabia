@@ -32,8 +32,10 @@
   --text-secondary: #374151;
   --text-muted: #6b7280;
 
-  /* Background / Foreground */
-  --background: #f5f3ef;
+  /* Background / Foreground — crisp neutral gallery palette matched to Gazaarabia white cards & header --antigravity */
+  --background: #F8F9FA;
+  --surface: #FFFFFF;
+  --surface-muted: #F3F4F6;
   --foreground: #2c2c2c;
 
   /* Gradients */

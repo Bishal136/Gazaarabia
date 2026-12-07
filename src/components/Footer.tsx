@@ -30,6 +30,10 @@ export default function Footer() {
             <li className="text-gray-400">
               Free UK delivery on orders over £60
             </li>
+            {/* Public Guest Order Tracking link --antigravity */}
+            <li className="hover:underline cursor-pointer">
+              <Link href="/track-order" prefetch={false}>Track Your Order</Link>
+            </li>
             <li className="hover:underline cursor-pointer">
               <Link href="/shipping-and-delivery" prefetch={false}>Shipping Information</Link>
             </li>

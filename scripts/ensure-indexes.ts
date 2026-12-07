@@ -36,6 +36,10 @@ async function run() {
   await db.collection("orders").createIndex({ sellerId: 1, createdAt: -1 }, { background: true });
   await db.collection("orders").createIndex({ affiliateId: 1, createdAt: -1 }, { background: true });
   await db.collection("orders").createIndex({ status: 1, createdAt: -1 }, { background: true });
+  // Guest checkout lookup & idempotency indexes --antigravity
+  await db.collection("orders").createIndex({ orderNumber: 1 }, { unique: true, sparse: true, background: true });
+  await db.collection("orders").createIndex({ guestEmail: 1, createdAt: -1 }, { background: true });
+  await db.collection("orders").createIndex({ idempotencyKey: 1 }, { unique: true, sparse: true, background: true });
   await db.collection("orders_item").createIndex({ orderId: 1 }, { background: true });
   await db.collection("orders_item").createIndex({ productId: 1 }, { background: true });
   await db.collection("orders_item").createIndex({ ambassadorId: 1, createdAt: -1 }, { background: true });

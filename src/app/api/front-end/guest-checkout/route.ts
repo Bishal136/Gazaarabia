@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
-import nodemailer from "nodemailer";
 import { generateCustomerInvoice } from "@/lib/utils/generateCustomerInvoice";
 import { sendSubscribeConfirmationEmail } from "@/lib/helpers/emailHelper";
 import { getAmbassadorForProduct } from "@/lib/helpers/ambassador";
 import { prisma as rawPrisma } from "@/lib/prisma";
-const prisma: any = rawPrisma;
 import { stripe } from "@/lib/stripe";
 import { validateStockInTransaction, commitStockReservation } from "@/lib/helpers/stockHelper";
 import { computeCouponDiscount } from "@/lib/helpers/couponDiscount";
@@ -14,15 +11,66 @@ import { deriveVerifiedOrderStatus } from "@/lib/payments/verifyPaymentStatus";
 import { getAuthenticatedUser } from "@/lib/authToken";
 import { connectToDatabase, mongoose } from "@/lib/mongoose";
 import { ledgerService } from "@/lib/services/ledgerService";
+import { rateLimit, rateLimitResponse, getClientIp } from "@/lib/rateLimit";
+import { calculateShipping, roundCurrency } from "@/lib/utils/shipping";
+import { generateUniqueGuestOrderNumber } from "@/lib/helpers/guestOrderId";
+import {
+  sendGuestOrderConfirmationEmail,
+  type GuestOrderEmailItem,
+} from "@/lib/helpers/guestOrderEmails";
+
+const prisma: any = rawPrisma;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_ALLOWED_REGEX = /^[+\d\s\-()]+$/;
+const UK_POSTCODE_REGEX = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+const UK_COUNTRY_NAMES = new Set([
+  "uk",
+  "united kingdom",
+  "gb",
+  "great britain",
+  "england",
+  "scotland",
+  "wales",
+  "northern ireland",
+]);
+const ALLOWED_PAYMENT_METHODS = new Set(["stripe", "paypal", "cod", "cash on delivery"]);
+
+function formatOrderResponsePayload(order: any, invoiceUrl?: string | null) {
+  return {
+    order: {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      status: order.status,
+      totalAmount: Number(order.totalAmount ?? 0),
+      subtotal: Number(order.subtotal ?? order.itemsTotal ?? 0),
+      shippingCost: Number(order.shippingCost ?? 0),
+      discountTotal: Number(order.discountTotal ?? 0),
+      charityAmount: Number(order.charityAmount ?? 0),
+      guestEmail: order.guestEmail ?? null,
+    },
+    invoiceUrl: invoiceUrl ?? order.invoiceUrl ?? null,
+  };
+}
 
 /**
  * @route POST /api/front-end/guest-checkout
- * @desc Create a guest user (if needed), save delivery address, place order, and send confirmation email
+ * @desc True account-free guest checkout with server-computed pricing/shipping,
+ *       rate limiting, idempotency, UK GDPR opt-in, and GA-XXXX-XXXX Order ID --antigravity
  */
 export async function POST(req: NextRequest) {
   try {
+    // 1. Rate limit: 8 requests / 15 min per IP --antigravity
+    const rl = await rateLimit(req, {
+      windowMs: 15 * 60 * 1000,
+      maxRequests: 8,
+      keyGenerator: (r) => `guest_checkout:${getClientIp(r)}`,
+    });
+    if (!rl.allowed) {
+      return rateLimitResponse(rl.resetTime);
+    }
+
+    // 2. Block non-customer authenticated roles (Admin/Seller/Affiliate)
     const authUser = await getAuthenticatedUser(req);
     if (authUser) {
       const roleName = (authUser.role?.name || "").toLowerCase().trim();
@@ -30,183 +78,356 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            message: "Only standard customer accounts can place orders. Management and vendor accounts cannot make purchases.",
+            message:
+              "Only standard customer accounts can place orders. Management and vendor accounts cannot make purchases.",
           },
           { status: 403 }
         );
       }
     }
 
-    const { address, orderItems, payment, coupon, charity, referral } = await req.json();
+    const body = await req.json();
+    const { address, orderItems, payment, coupon, charity, referral } = body || {};
 
-    // Validate required fields
-    if (
-      !address?.email ||
-      !address?.firstName ||
-      !address?.address1 ||
-      !orderItems?.length ||
-      !payment?.totalAmount
-    ) {
+    // 3. Idempotency check (header or transactionId) --antigravity
+    const rawHeaderKey =
+      req.headers.get("idempotency-key") ||
+      req.headers.get("x-idempotency-key") ||
+      body?.idempotencyKey;
+    const headerIdempotencyKey =
+      typeof rawHeaderKey === "string" ? rawHeaderKey.trim().slice(0, 128) : "";
+    const rawTransactionId =
+      typeof payment?.transactionId === "string" ? payment.transactionId.trim() : "";
+    const effectiveIdempotencyKey =
+      headerIdempotencyKey || (rawTransactionId ? `tx:${rawTransactionId}` : "");
+
+    await connectToDatabase();
+    const db = mongoose.connection.db;
+    if (!db) {
       return NextResponse.json(
-        { success: false, message: "Missing required fields." },
+        { success: false, message: "Database connection unavailable." },
+        { status: 500 }
+      );
+    }
+
+    if (effectiveIdempotencyKey || rawTransactionId) {
+      const orClauses: any[] = [];
+      if (effectiveIdempotencyKey) {
+        orClauses.push({ idempotencyKey: effectiveIdempotencyKey });
+      }
+      if (rawTransactionId) {
+        orClauses.push({ transactionId: rawTransactionId });
+      }
+
+      const existingOrder = await db.collection("orders").findOne({ $or: orClauses });
+      if (existingOrder) {
+        return NextResponse.json(
+          {
+            success: true,
+            idempotent: true,
+            message: "Order received successfully",
+            data: formatOrderResponsePayload(existingOrder, existingOrder.invoiceUrl),
+          },
+          { status: 200 }
+        );
+      }
+    }
+
+    // 4. Strict server-side delivery & contact validation (GC-05) --antigravity
+    if (!address || typeof address !== "object" || !Array.isArray(orderItems) || orderItems.length === 0) {
+      return NextResponse.json(
+        { success: false, message: "Missing required delivery details or order items." },
         { status: 400 }
       );
     }
 
-    if (!EMAIL_REGEX.test(address.email.trim())) {
+    const email = String(address.email || "").trim().toLowerCase();
+    const phone = String(address.phone || "").trim();
+    const firstName = String(address.firstName || "").trim();
+    const lastName = String(address.lastName || "").trim();
+    const company = address.company ? String(address.company).trim().slice(0, 100) : null;
+    const address1 = String(address.address1 || "").trim();
+    const address2 = address.address2 ? String(address.address2).trim().slice(0, 200) : null;
+    const city = String(address.city || "").trim();
+    const country = String(address.country || "").trim();
+    const postalCode = String(address.postalCode || "").trim().toUpperCase();
+    const deliveryNotesRaw = String(body?.deliveryNotes ?? address.deliveryNotes ?? "").trim();
+    const marketingOptIn = Boolean(body?.marketingOptIn ?? address.marketingOptIn ?? false) === true;
+
+    const validationErrors: string[] = [];
+
+    if (!email || !EMAIL_REGEX.test(email)) {
+      validationErrors.push("A valid email address is required.");
+    }
+
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (!phone || !PHONE_ALLOWED_REGEX.test(phone) || phoneDigits.length < 8 || phoneDigits.length > 16) {
+      validationErrors.push("A valid contact phone number (8-16 digits) is required.");
+    }
+
+    if (firstName.length < 2) {
+      validationErrors.push("First name must be at least 2 characters.");
+    }
+
+    if (lastName.length < 1) {
+      validationErrors.push("Last name is required.");
+    }
+
+    if (address1.length < 4) {
+      validationErrors.push("Street address must be at least 4 characters.");
+    }
+
+    if (city.length < 2) {
+      validationErrors.push("City is required (minimum 2 characters).");
+    }
+
+    if (!country || country.length < 2) {
+      validationErrors.push("Country is required.");
+    }
+
+    if (!postalCode) {
+      validationErrors.push("Postal code is required.");
+    } else if (UK_COUNTRY_NAMES.has(country.toLowerCase()) && !UK_POSTCODE_REGEX.test(postalCode)) {
+      validationErrors.push("Please enter a valid UK postcode (e.g. E1 6RF or SW1A 1AA).");
+    }
+
+    if (deliveryNotesRaw.length > 250) {
+      validationErrors.push("Delivery notes must be 250 characters or fewer.");
+    }
+
+    const rawPaymentMethod = String(payment?.paymentMethod || "").toLowerCase().trim();
+    if (!rawPaymentMethod || !ALLOWED_PAYMENT_METHODS.has(rawPaymentMethod)) {
+      validationErrors.push("A valid payment method (stripe, paypal, or cod) is required.");
+    }
+
+    if (validationErrors.length > 0) {
       return NextResponse.json(
-        { success: false, message: "Invalid email address." },
+        {
+          success: false,
+          message: validationErrors[0],
+          errors: validationErrors,
+        },
         { status: 400 }
       );
     }
 
-    // 0️. Backend Price Validation
-    let calculatedItemsTotal = 0;
-    for (const item of orderItems) {
+    const paymentMethod = rawPaymentMethod === "cash on delivery" ? "cod" : rawPaymentMethod;
+    const deliveryNotes = deliveryNotesRaw || null;
+
+    // 5. Server-side authoritative product & variant price resolution (GC-06) --antigravity
+    const resolvedItems: Array<{
+      productId: number;
+      variantId: number;
+      colorId: number | null;
+      sizeId: number | null;
+      quantity: number;
+      unitPrice: number;
+      subtotal: number;
+      product: any;
+      colorName: string | null;
+      sizeName: string | null;
+    }> = [];
+
+    for (const rawItem of orderItems) {
+      const variantId = Number(rawItem?.variantId);
+      const quantity = Number(rawItem?.quantity);
+
+      if (!Number.isInteger(variantId) || variantId <= 0 || !Number.isInteger(quantity) || quantity < 1) {
+        return NextResponse.json(
+          { success: false, message: "Each order item must include a valid variantId and quantity." },
+          { status: 400 }
+        );
+      }
+
       const dbVariant = await prisma.productvariant.findUnique({
-        where: { id: item.variantId },
-        select: { price: true, productId: true },
+        where: { id: variantId },
       });
 
       if (!dbVariant) {
-        return NextResponse.json({ success: false, message: `Variant ${item.variantId} not found.` }, { status: 400 });
+        return NextResponse.json(
+          { success: false, message: `Variant ${variantId} not found.` },
+          { status: 400 }
+        );
       }
 
-      // If variant price is 0, fallback to product price
-      let unitPrice = dbVariant.price;
-      if (unitPrice === 0) {
-        const dbProduct = await prisma.products.findUnique({
-          where: { id: dbVariant.productId },
-          select: { sellingPrice: true }
-        });
-        unitPrice = dbProduct?.sellingPrice || 0;
+      const productId = Number(dbVariant.productId || rawItem.productId);
+      const dbProduct = await prisma.products.findUnique({
+        where: { id: productId },
+        include: {
+          seller: true,
+          categories: true,
+          subcategories: true,
+        },
+      });
+
+      if (!dbProduct) {
+        return NextResponse.json(
+          { success: false, message: `Product ${productId} not found.` },
+          { status: 400 }
+        );
       }
 
-      calculatedItemsTotal += unitPrice * item.quantity;
+      // Compute authoritative price from DB (never trust client item.price or item.subtotal)
+      let unitPrice = Number(dbVariant.price || 0);
+      const sellingPrice = Number(dbProduct.sellingPrice || 0);
+      const discountPrice = Number(dbProduct.discountPrice || 0);
+      const hasActiveProductDiscount = discountPrice > 0 && discountPrice < sellingPrice;
+
+      if (unitPrice <= 0) {
+        unitPrice = hasActiveProductDiscount ? discountPrice : sellingPrice;
+      } else if (hasActiveProductDiscount && Math.abs(unitPrice - sellingPrice) < 0.01) {
+        unitPrice = discountPrice;
+      }
+
+      unitPrice = roundCurrency(unitPrice);
+      const itemSubtotal = roundCurrency(unitPrice * quantity);
+
+      const resolvedColorId = dbVariant.colorId ?? rawItem.colorId ?? null;
+      const resolvedSizeId = dbVariant.sizeId ?? rawItem.sizeId ?? null;
+
+      let colorName: string | null = null;
+      let sizeName: string | null = null;
+      if (resolvedColorId) {
+        const cDoc = await db.collection("colors").findOne({ id: Number(resolvedColorId) }, { projection: { name: 1 } });
+        colorName = cDoc?.name || null;
+      }
+      if (resolvedSizeId) {
+        const sDoc = await db.collection("sizes").findOne({ id: Number(resolvedSizeId) }, { projection: { name: 1 } });
+        sizeName = sDoc?.name || null;
+      }
+
+      resolvedItems.push({
+        productId,
+        variantId,
+        colorId: resolvedColorId ? Number(resolvedColorId) : null,
+        sizeId: resolvedSizeId ? Number(resolvedSizeId) : null,
+        quantity,
+        unitPrice,
+        subtotal: itemSubtotal,
+        product: dbProduct,
+        colorName,
+        sizeName,
+      });
     }
 
-    // Re-calculate discounts and charity to get final expected total
-    let tempFinalDiscountTotal = 0;
-    let tempCouponData = null;
+    const calculatedItemsTotal = roundCurrency(
+      resolvedItems.reduce((sum, item) => sum + item.subtotal, 0)
+    );
+
+    // 6. Validate coupon server-side --antigravity
+    let couponData: any = null;
     if (coupon?.code) {
-      tempCouponData = await prisma.coupon.findUnique({ where: { code: coupon.code } });
-    }
-
-    let tempReferralAffiliate = null;
-    let tempReferralAffiliateDiscount = 0;
-    if (referral?.affiliateId) {
-      tempReferralAffiliate = await prisma.affiliate.findUnique({ where: { id: referral.affiliateId }, select: { shareCommission: true } });
-      if (tempReferralAffiliate) {
-        tempReferralAffiliateDiscount = (calculatedItemsTotal * tempReferralAffiliate.shareCommission) / 100;
-      }
-    }
-
-    // Recompute the coupon discount server-side; never trust coupon.discountAmount.
-    const tempCouponDiscount = computeCouponDiscount(tempCouponData, calculatedItemsTotal);
-
-    if (tempCouponData && tempReferralAffiliate) {
-      tempFinalDiscountTotal = Math.max(tempCouponDiscount, tempReferralAffiliateDiscount);
-    } else if (tempCouponData) {
-      tempFinalDiscountTotal = tempCouponDiscount;
-    } else if (tempReferralAffiliate) {
-      tempFinalDiscountTotal = tempReferralAffiliateDiscount;
-    }
-
-    const shippingFee = payment.shippingCost !== undefined
-      ? Number(payment.shippingCost)
-      : (calculatedItemsTotal >= 60 ? 0 : 3.99);
-
-    const expectedTotal = calculatedItemsTotal - tempFinalDiscountTotal + (parseFloat(charity?.amount || "0")) + shippingFee;
-
-    // Check if difference is more than 0.01
-    if (Math.abs(expectedTotal - payment.totalAmount) > 0.01) {
-      console.error(`Guest Price mismatch: Expected ${expectedTotal}, Got ${payment.totalAmount}`);
-      return NextResponse.json(
-        { success: false, message: "Price mismatch detected. Please refresh your cart." },
-        { status: 400 }
-      );
-    }
-
-    // 1️. Validate coupon if sent
-    let couponData = null;
-    if (coupon?.code) {
+      const normalizedCode = String(coupon.code).trim();
       couponData = await prisma.coupon.findUnique({
-        where: { code: coupon.code },
+        where: { code: normalizedCode },
       });
 
       if (!couponData || !couponData.isActive) {
         return NextResponse.json(
-          { message: "Invalid or inactive coupon." },
+          { success: false, message: "Invalid or inactive coupon." },
           { status: 400 }
         );
       }
 
-      // Re-enforce the global usage cap at order time (defence-in-depth)
+      if (couponData.expiresAt && new Date(couponData.expiresAt) < new Date()) {
+        return NextResponse.json(
+          { success: false, message: "This coupon has expired." },
+          { status: 400 }
+        );
+      }
+
       if (couponData.maxUsage != null && couponData.usageCount >= couponData.maxUsage) {
         return NextResponse.json(
-          { message: "This coupon has reached its maximum usage limit." },
+          { success: false, message: "This coupon has reached its maximum usage limit." },
           { status: 400 }
         );
       }
     }
 
-
-    //------------------------------------------------------
-    // REFERRAL DISCOUNT LOGIC
-    //------------------------------------------------------
-    let referralAffiliate = null;
+    // 7. Compute referral discount strictly server-side (never trust client referral.discount) --antigravity
+    let referralAffiliate: any = null;
     let referralAffiliateDiscount = 0;
-
-    // frontend MUST send: referral: { affiliateId, discount }
     if (referral?.affiliateId) {
       referralAffiliate = await prisma.affiliate.findUnique({
-        where: { id: referral.affiliateId },
-        select: { id: true, shareCommission: true }
+        where: { id: Number(referral.affiliateId) },
+        select: { id: true, shareCommission: true, isActive: true },
       });
 
-      if (referralAffiliate) {
-        referralAffiliateDiscount = referral?.discount || 0;
+      if (referralAffiliate && referralAffiliate.isActive !== false) {
+        referralAffiliateDiscount = roundCurrency(
+          (calculatedItemsTotal * Number(referralAffiliate.shareCommission || 0)) / 100
+        );
+      } else {
+        referralAffiliate = null;
       }
     }
 
-    //------------------------------------------------------
-    // WHICH DISCOUNT IS APPLIED — COUPON OR REFERRAL?
-    // Rule: Apply ONLY THE HIGHER DISCOUNT
-    //------------------------------------------------------
-    let finalDiscountTotal = 0;
-    let discountSource = null; // "coupon" or "referral"
-    let finalAffiliateId = null; // which affiliate to credit?
+    const couponDiscount = roundCurrency(computeCouponDiscount(couponData, calculatedItemsTotal));
 
-    const couponDiscount = computeCouponDiscount(couponData, calculatedItemsTotal);
+    // Apply ONLY the higher discount between coupon and referral
+    let finalDiscountTotal = 0;
+    let discountSource: "coupon" | "referral" | null = null;
+    let finalAffiliateId: number | null = null;
 
     if (couponData && referralAffiliate) {
       if (couponDiscount >= referralAffiliateDiscount) {
-        // COUPON WINS
         finalDiscountTotal = couponDiscount;
         discountSource = "coupon";
-        finalAffiliateId = couponData.affiliateId;
+        finalAffiliateId = couponData.affiliateId || null;
       } else {
-        // REFERRAL WINS
         finalDiscountTotal = referralAffiliateDiscount;
         discountSource = "referral";
         finalAffiliateId = referralAffiliate.id;
       }
-    }
-    else if (couponData) {
+    } else if (couponData) {
       finalDiscountTotal = couponDiscount;
       discountSource = "coupon";
-      finalAffiliateId = couponData.affiliateId;
-    }
-    else if (referralAffiliate) {
+      finalAffiliateId = couponData.affiliateId || null;
+    } else if (referralAffiliate) {
       finalDiscountTotal = referralAffiliateDiscount;
       discountSource = "referral";
       finalAffiliateId = referralAffiliate.id;
     }
 
+    // 8. Compute authoritative shipping & grand total server-side (GC-06) --antigravity
+    const subtotalAfterDiscount = roundCurrency(
+      Math.max(0, calculatedItemsTotal - finalDiscountTotal)
+    );
+    const shippingCalc = calculateShipping(subtotalAfterDiscount, country);
+    const shippingFee = roundCurrency(shippingCalc.fee);
+    const rawCharityAmount = Number(charity?.amount || 0);
+    const charityAmount =
+      Number.isFinite(rawCharityAmount) && rawCharityAmount > 0
+        ? roundCurrency(rawCharityAmount)
+        : 0;
 
-    let affiliateId = finalAffiliateId;
-    let affiliateCommission = null;
-    let affiliateEarning = null;
+    const serverTotalAmount = roundCurrency(
+      subtotalAfterDiscount + shippingFee + charityAmount
+    );
+
+    // 9. Verify Stripe PaymentIntent amount if paid via Stripe --antigravity
+    if (paymentMethod === "stripe" && rawTransactionId) {
+      try {
+        const pi = await stripe.paymentIntents.retrieve(rawTransactionId);
+        const expectedPence = Math.round(serverTotalAmount * 100);
+        if (pi.status === "succeeded" && pi.amount < expectedPence - 1) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Payment amount does not match server-calculated order total.",
+            },
+            { status: 400 }
+          );
+        }
+      } catch (stripeErr) {
+        console.warn("Stripe PaymentIntent pre-check warning:", stripeErr);
+      }
+    }
+
+    // 10. Affiliate earning calculation (using server totals)
+    const affiliateId = finalAffiliateId;
+    let affiliateCommission: number | null = null;
+    let affiliateEarning: number | null = null;
 
     if (affiliateId) {
       const affiliateInfo = await prisma.affiliate.findUnique({
@@ -215,130 +436,24 @@ export async function POST(req: NextRequest) {
       });
 
       affiliateCommission = affiliateInfo?.baseCommission ?? 0;
-
-      const itemsTotal = calculatedItemsTotal;
-
-      const earningBeforeDiscount = (itemsTotal * affiliateCommission) / 100;
-
-      // apply ONLY the selected (winning) discount
+      const earningBeforeDiscount = (calculatedItemsTotal * affiliateCommission) / 100;
       const earningAfterDiscount = earningBeforeDiscount - finalDiscountTotal;
-
       affiliateEarning = Number(Math.max(earningAfterDiscount, 0).toFixed(2));
     }
 
-
-    // 3️. Find or create user
-    let user = await prisma.users.findUnique({
-      where: { email: address.email },
-    });
-
-    let generatedPassword: string | null = null;
-
-    if (!user) {
-      generatedPassword = Math.random().toString(36).slice(-8);
-      const hashedPassword = await bcrypt.hash(generatedPassword, 10);
-
-      const defaultRole = await prisma.roles.findFirst({
-        where: { name: "Customer" },
-      });
-
-      user = await prisma.users.create({
-        data: {
-          name: `${address.firstName} ${address.lastName || ""}`.trim(),
-          email: address.email,
-          phone: address.phone || "",
-          password: hashedPassword,
-          roleId: defaultRole?.id ?? 1,
-          isGuest: true,
-        },
-      });
-    }
-
-
-    // -------------------------------------------
-    // 3.1 Ensure user has a Stripe Customer ID
-    // -------------------------------------------
-    if (!user.stripeCustomerId) {
-      const customer = await stripe.customers.create({
-        email: user.email,
-        name: user.name
-      });
-
-      await prisma.users.update({
-        where: { id: user.id },
-        data: { stripeCustomerId: customer.id }
-      });
-
-      // Also add it to local user object for next steps
-      user.stripeCustomerId = customer.id;
-    }
-
-
-
-    // 4️. Save delivery address
-    const deliveryAddress = await prisma.address.create({
-      data: {
-        userId: user.id,
-        firstName: address.firstName,
-        lastName: address.lastName || "",
-        company: address.company || null,
-        address1: address.address1,
-        address2: address.address2 || null,
-        city: address.city,
-        country: address.country,
-        postalCode: address.postalCode,
-        phone: address.phone,
-        isDefault: true,
-      },
-    });
-
-    // ============================
-    // PLATFORM COMMISSION
-    // ============================
+    // 11. Platform / Seller / Ambassador per-item commission calculations
     const platform = await prisma.platformSettings.findFirst();
     const platformCommission = platform?.defaultCommissionValue || 0;
 
-    // ==========================================================
-    //  AMBASSADOR and SELLER LOGIC — PER PRODUCT
-    // ==========================================================
     const orderItemsWithSeller = [];
-
-    for (const item of orderItems) {
+    for (const item of resolvedItems) {
+      const product = item.product;
       const ambassadorInfo: any = await getAmbassadorForProduct(item.productId);
 
-      const product = await prisma.products.findUnique({
-        where: { id: item.productId },
-        include: {
-          seller: true,
-          categories: true,
-          subcategories: true
-        }
-      });
-
-      if (!product) continue;
-
-      const dbVariant = await prisma.productvariant.findUnique({
-        where: { id: item.variantId },
-        select: { price: true }
-      });
-
-      const unitPrice = dbVariant?.price || product.sellingPrice;
-      const subtotal = unitPrice * item.quantity;
-      // ============================
-      // 1. SELLER COMMISSION
-      // ============================
       const sellerCommission = product?.seller?.commissionValue || 0;
-
-      // ============================
-      // 2. PRODUCT COMMISSION
-      // ============================
       const productCommission = product?.commissionValue || 0;
 
-      // ============================
-      // 3. CATEGORY / SUBCATEGORY
-      // ============================
       let categoryCommission = 0;
-
       if (product.categoryId) {
         const cat = await prisma.categoryCommission.findUnique({
           where: { categoryId: product.categoryId },
@@ -350,78 +465,36 @@ export async function POST(req: NextRequest) {
           const sub = await prisma.subcategoryCommission.findUnique({
             where: { subcategoryId: product.subcategoryId },
           });
-
           if (sub && sub.isActive) {
             categoryCommission = sub.commission;
           }
         }
       }
 
-
-      // ============================
-      //  TOTAL COMMISSION %
-      // ============================
       const totalPercent =
-        sellerCommission +
-        productCommission +
-        categoryCommission +
-        platformCommission;
-
-      // ============================
-      //  TOTAL AMOUNT
-      // ============================
-      const commissionAmount = Number(
-        ((subtotal * totalPercent) / 100).toFixed(2)
-      );
-
-      const sellerEarning = Number(
-        (subtotal - commissionAmount).toFixed(2)
-      );
-
+        sellerCommission + productCommission + categoryCommission + platformCommission;
+      const commissionAmount = Number(((item.subtotal * totalPercent) / 100).toFixed(2));
+      const sellerEarning = Number((item.subtotal - commissionAmount).toFixed(2));
       const payoutDays = product?.seller?.payoutDays || 30;
-
       const payoutEligibleAt = new Date();
       payoutEligibleAt.setDate(payoutEligibleAt.getDate() + payoutDays);
 
-      // Ambassador commission calculation 
-
-      let ambassadorEarning = null;
-
-      if (ambassadorInfo.isAmbassadorProduct) {
+      let ambassadorEarning: number | null = null;
+      if (ambassadorInfo?.isAmbassadorProduct) {
         ambassadorEarning = Number(
           ((item.subtotal * ambassadorInfo.commissionPercent) / 100).toFixed(2)
         );
       }
 
-      // ================= new calculate the affiliating earning on per order item start ==============
-
-      const totalItemValue = orderItems.reduce((sum: any, item: any) => sum + item.subtotal, 0);
-
-      let affiliateItemEarning = null;
-
-      if (affiliateId && affiliateCommission) {
-
-        const itemValue = item.subtotal;
-
-        // proportion of affiliate earning for this item
-        const proportion = itemValue / totalItemValue;
-
+      let affiliateItemEarning: number | null = null;
+      if (affiliateId && affiliateCommission && calculatedItemsTotal > 0) {
+        const proportion = item.subtotal / calculatedItemsTotal;
         const earningBeforeDiscount = (calculatedItemsTotal * affiliateCommission) / 100;
-
-        // const discountAmount = coupon?.discountAmount ?? 0;
-
-        // const earningAfterDiscount = earningBeforeDiscount - discountAmount;
-
-        // use ONLY the final winning discount
         const earningAfterDiscount = earningBeforeDiscount - finalDiscountTotal;
-
-
-        const finalAffiliateEarning = earningAfterDiscount * proportion;
-
-        affiliateItemEarning = Number(Math.max(finalAffiliateEarning, 0).toFixed(2));
+        affiliateItemEarning = Number(
+          Math.max(earningAfterDiscount * proportion, 0).toFixed(2)
+        );
       }
-
-      // ================= new calculate the affiliating earning on per order item end ==============
 
       orderItemsWithSeller.push({
         productId: item.productId,
@@ -429,46 +502,33 @@ export async function POST(req: NextRequest) {
         colorId: item.colorId,
         sizeId: item.sizeId,
         quantity: item.quantity,
-        price: item.price,
+        price: item.unitPrice,
         subtotal: item.subtotal,
 
-        // Seller/Commission
-        sellerId: product?.sellerId || 1, // Fallback if no seller found
-        // IMPORTANT SNAPSHOT
+        sellerId: product?.sellerId || 1,
         commissionType: "percentage",
         commissionValue: totalPercent,
-        commissionAmount: commissionAmount,
-        sellerEarning: sellerEarning,
-
+        commissionAmount,
+        sellerEarning,
         payoutDays,
         payoutEligibleAt,
 
         affiliateEarning: affiliateItemEarning,
 
-        // from common function
-        ambassadorId: ambassadorInfo.ambassadorId,
-        ambassadorCommission: ambassadorInfo.commissionPercent,
+        ambassadorId: ambassadorInfo?.ambassadorId || null,
+        ambassadorCommission: ambassadorInfo?.commissionPercent || 0,
         ambassadorEarning,
         ambassadorPaid: false,
       });
     }
 
-
-    // ==========================================================
-    //  OPTIONAL: SAVE ORDER-LEVEL AMBASSADOR (first found)
-    // ==========================================================
-    const firstItemWithAmbassador = orderItemsWithSeller.find(
-      (i) => i.ambassadorId
-    );
-
+    const firstItemWithAmbassador = orderItemsWithSeller.find((i) => i.ambassadorId);
     const ambassadorIdForOrder = firstItemWithAmbassador?.ambassadorId || null;
 
-    // ==========================================================
-    //  VALIDATE STOCK AVAILABILITY (ATOMIC TRANSACTION)
-    // ==========================================================
+    // 12. Atomic stock validation
     try {
       await validateStockInTransaction(
-        orderItems.map((item: any) => ({
+        resolvedItems.map((item) => ({
           variantId: item.variantId,
           quantity: item.quantity,
         }))
@@ -483,102 +543,115 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ===============================
-    //  CREATE ORDER
-    // ===============================
-    // ── SERVER-VERIFIED payment status (browser value ignored) ──
-    const verifiedStatus = await deriveVerifiedOrderStatus(payment);
-
-    const newOrder = await prisma.orders.create({
-      data: {
-        userId: Number(user.id),
-
-        //  Payment Info
-        totalAmount: payment.totalAmount,
-        itemsTotal: payment.itemsTotal,
-        subtotal: payment.subtotal,
-        shippingCost: shippingFee,
-        paymentMethod: payment.paymentMethod,
-        transactionId: payment.transactionId,
-        status: verifiedStatus,
-        paymentResponse: payment.paymentResponse,
-
-        //  Address Snapshot
-        addressId: deliveryAddress.id,
-        firstName: address.firstName,
-        lastName: address.lastName,
-        company: address.company,
-        address1: address.address1,
-        address2: address.address2,
-        city: address.city,
-        country: address.country,
-        postalCode: address.postalCode,
-        phone: address.phone,
-
-        // discountTotal: coupon?.discountAmount ?? 0,
-
-        // Coupon data (if applied)
-        couponId: couponData?.id || null,
-        couponCode: couponData?.code || null,
-        // couponDiscount: coupon?.discountAmount ?? 0,
-        // affiliateId: affiliateId,
-
-
-        discountTotal: finalDiscountTotal,
-
-        couponDiscount:
-          discountSource === "coupon"
-            ? finalDiscountTotal
-            : 0,
-
-        referralDiscount:
-          discountSource === "referral"
-            ? finalDiscountTotal
-            : 0,
-
-        affiliateId: finalAffiliateId,
-
-
-
-        affiliateCommission: affiliateCommission,
-        affiliateEarning: affiliateEarning,
-
-        //  NEW — Order-level ambassador tracking
-        ambassadorId: ambassadorIdForOrder,
-        ambassadorPaid: false,
-
-        charityAmount: charity?.amount || 0,
-
-        //  INSERT order items WITH ambassador fields
-        orderItems: {
-          create: orderItemsWithSeller,
-        },
-
-      },
-      include: { orderItems: true },
+    // 13. Create true account-free guest order (GC-02: NO users creation, NO roleId fallback) --antigravity
+    const verifiedStatus = await deriveVerifiedOrderStatus({
+      paymentMethod,
+      transactionId: rawTransactionId || null,
     });
+    const orderNumber = await generateUniqueGuestOrderNumber(db);
+    const guestName = `${firstName} ${lastName}`.trim();
 
+    const orderData: Record<string, any> = {
+      userId: null,
+      isGuestOrder: true,
+      orderNumber,
+      guestEmail: email,
+      guestPhone: phone,
+      guestName,
+      deliveryNotes,
 
-    // -------------------------------------------------------
-    // UPDATE STRIPE METADATA
-    // -------------------------------------------------------
-    if (payment.paymentMethod === "stripe" && payment.transactionId) {
-      await stripe.paymentIntents.update(payment.transactionId, {
-        metadata: {
-          orderId: newOrder.id.toString(),
-          userId: newOrder.userId.toString(),
-        },
-      });
+      // Server-computed Payment Info
+      totalAmount: serverTotalAmount,
+      itemsTotal: calculatedItemsTotal,
+      subtotal: calculatedItemsTotal,
+      shippingCost: shippingFee,
+      paymentMethod,
+      transactionId: rawTransactionId || null,
+      status: verifiedStatus,
+      paymentResponse: payment?.paymentResponse || null,
+
+      // Delivery Address Snapshot (stored directly on order)
+      addressId: null,
+      firstName,
+      lastName,
+      company,
+      address1,
+      address2,
+      city,
+      country,
+      postalCode,
+      phone,
+
+      // Coupon & Affiliate Info
+      couponId: couponData?.id || null,
+      couponCode: couponData?.code || null,
+      discountTotal: finalDiscountTotal,
+      couponDiscount: discountSource === "coupon" ? finalDiscountTotal : 0,
+      referralDiscount: discountSource === "referral" ? finalDiscountTotal : 0,
+      affiliateId: finalAffiliateId,
+      affiliateCommission,
+      affiliateEarning,
+
+      // Ambassador & Charity
+      ambassadorId: ambassadorIdForOrder,
+      ambassadorPaid: false,
+      charityAmount,
+
+      orderItems: {
+        create: orderItemsWithSeller,
+      },
+    };
+
+    // Only set idempotencyKey when provided (keeps sparse unique index clean)
+    if (effectiveIdempotencyKey) {
+      orderData.idempotencyKey = effectiveIdempotencyKey;
     }
 
-    // ==========================================================
-    // PARTITION SUB-ORDERS PER SELLER & WRITE FINANCIAL LEDGER
-    // ==========================================================
+    let newOrder: any;
     try {
-      await connectToDatabase();
-      const db = mongoose.connection.db;
-      if (db && newOrder.orderItems && newOrder.orderItems.length > 0) {
-        // Group items by sellerId for independent tracking
+      newOrder = await prisma.orders.create({
+        data: orderData,
+        include: { orderItems: true },
+      });
+    } catch (createErr: any) {
+      // Handle concurrent idempotency race cleanly
+      if (createErr?.code === 11000 && effectiveIdempotencyKey) {
+        const dupOrder = await db
+          .collection("orders")
+          .findOne({ idempotencyKey: effectiveIdempotencyKey });
+        if (dupOrder) {
+          return NextResponse.json(
+            {
+              success: true,
+              idempotent: true,
+              message: "Order received successfully",
+              data: formatOrderResponsePayload(dupOrder, dupOrder.invoiceUrl),
+            },
+            { status: 200 }
+          );
+        }
+      }
+      throw createErr;
+    }
+
+    // 14. Update Stripe PaymentIntent metadata (guest-safe, no userId crash) --antigravity
+    if (paymentMethod === "stripe" && rawTransactionId) {
+      try {
+        await stripe.paymentIntents.update(rawTransactionId, {
+          metadata: {
+            orderId: newOrder.id.toString(),
+            orderNumber,
+            isGuestOrder: "true",
+          },
+        });
+      } catch (metaErr) {
+        console.warn("Stripe metadata update warning:", metaErr);
+      }
+    }
+
+    // 15. Partition sub-orders per seller, commit stock reservation & write financial ledger
+    try {
+      if (newOrder.orderItems && newOrder.orderItems.length > 0) {
         const sellerGroups = new Map<number, any[]>();
         for (const item of newOrder.orderItems) {
           const sId = item.sellerId;
@@ -591,16 +664,23 @@ export async function POST(req: NextRequest) {
         const sellerEarningsList: Array<{ sellerId: number; earning: number }> = [];
 
         for (const [sellerId, items] of sellerGroups.entries()) {
-          const sellerSubtotal = items.reduce((sum, i) => sum + (i.subtotal || i.price * i.quantity), 0);
-          const sellerCommission = items.reduce((sum, i) => sum + (i.commissionAmount || 0), 0);
+          const sellerSubtotal = items.reduce(
+            (sum, i) => sum + (i.subtotal || i.price * i.quantity),
+            0
+          );
+          const sellerCommission = items.reduce(
+            (sum, i) => sum + (i.commissionAmount || 0),
+            0
+          );
           const sellerNet = items.reduce((sum, i) => sum + (i.sellerEarning || 0), 0);
 
           sellerEarningsList.push({ sellerId, earning: sellerNet });
 
           sellerSubOrders.push({
             orderId: newOrder.id,
+            orderNumber,
             sellerId,
-            items: items.map(i => ({
+            items: items.map((i) => ({
               orderItemId: i.id,
               productId: i.productId,
               variantId: i.variantId,
@@ -626,65 +706,60 @@ export async function POST(req: NextRequest) {
           await db.collection("seller_orders").insertMany(sellerSubOrders);
         }
 
-        // Commit stock reservations
-        const sessionKey = payment.transactionId || `order_${newOrder.id}`;
+        const sessionKey = rawTransactionId || `order_${newOrder.id}`;
         await commitStockReservation(sessionKey);
 
-        // Record double-entry financial ledger entry
         await ledgerService.recordOrderCapture({
           orderId: newOrder.id,
-          transactionId: payment.transactionId || `tx_${newOrder.id}`,
-          totalAmount: payment.totalAmount,
-          itemsTotal: payment.itemsTotal || payment.totalAmount,
+          transactionId: rawTransactionId || `tx_${newOrder.id}`,
+          totalAmount: serverTotalAmount,
+          itemsTotal: calculatedItemsTotal,
           shippingCost: shippingFee,
           sellerEarnings: sellerEarningsList,
-          platformCommission: platformCommission,
+          platformCommission,
           discountTotal: finalDiscountTotal,
           discountFundedBy: couponData?.fundedBy || "PLATFORM",
-          charityAmount: charity?.amount || 0,
+          charityAmount,
         });
       }
     } catch (subOrderErr) {
       console.warn("Sub-order / ledger recording warning:", subOrderErr);
     }
 
+    // 16. Charity donation record
+    if (charityAmount > 0) {
+      try {
+        const donationRecord = await prisma.charityDonations.create({
+          data: {
+            name: charity?.anonymous ? null : charity?.name || guestName,
+            email,
+            amount: charityAmount,
+            anonymous: Boolean(charity?.anonymous),
+            transactionId: rawTransactionId || null,
+            paymentMethod,
+            paymentStatus: verifiedStatus,
+            orderId: newOrder.id,
+          },
+        });
 
-
-
-    let donationRecord = null;
-
-    if (charity?.amount && charity.amount > 0) {
-      donationRecord = await prisma.charityDonations.create({
-        data: {
-          name: charity?.anonymous ? null : charity?.name,
-          email: address.email,
-          amount: charity.amount,
-          anonymous: charity?.anonymous || false,
-          transactionId: payment.transactionId,
-          paymentMethod: payment?.paymentMethod,
-          paymentStatus: verifiedStatus,
-
-          //  IMPORTANT — link donation to order
-          orderId: newOrder.id,
-        },
-      });
-
-      // Link donation to this specific order
-      await prisma.orders.update({
-        where: { id: newOrder.id },
-        data: {
-          charityDonationId: donationRecord.id,
-        }
-      });
-
+        await prisma.orders.update({
+          where: { id: newOrder.id },
+          data: { charityDonationId: donationRecord.id },
+        });
+      } catch (charityErr) {
+        console.warn("Charity donation recording warning:", charityErr);
+      }
     }
 
+    // 17. Generate Customer Invoice PDF
+    let invoice: { invoiceNumber?: string; invoiceUrl?: string } | null = null;
+    try {
+      invoice = await generateCustomerInvoice(newOrder.id);
+    } catch (invoiceErr) {
+      console.warn("Invoice PDF generation warning:", invoiceErr);
+    }
 
-    // 5.5 Generate Invoice PDF
-    const invoice: any = await generateCustomerInvoice(newOrder.id);
-
-
-    // 6️. Increment coupon usage
+    // 18. Increment coupon usage
     if (couponData) {
       await prisma.coupon.update({
         where: { id: couponData.id },
@@ -692,258 +767,98 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 7️. Send email confirmation
-    const emailResult = await sendGuestOrderEmail(user.email, {
-      name: user.name,
+    // 19. Send branded "Order Received" email (non-blocking catch) --antigravity
+    const emailItems: GuestOrderEmailItem[] = resolvedItems.map((item) => ({
+      title: item.product?.title || "Gazaarabia Piece",
+      quantity: item.quantity,
+      price: item.unitPrice,
+      subtotal: item.subtotal,
+      size: item.sizeName,
+      color: item.colorName,
+    }));
+
+    const formattedAddress = [address1, address2, city, postalCode, country]
+      .filter(Boolean)
+      .join(", ");
+
+    void sendGuestOrderConfirmationEmail({
+      to: email,
+      customerName: guestName,
+      orderNumber,
       orderId: newOrder.id,
-      total: payment.totalAmount,
-      address: `${address.address1}, ${address.city}, ${address.country}, ${address.postalCode}`,
-      generatedPassword,
-      invoiceNumber: invoice?.invoiceNumber,
-      invoiceUrl: invoice?.invoiceUrl,
-      charityAmount: charity?.amount ?? 0
+      items: emailItems,
+      subtotal: calculatedItemsTotal,
+      shippingCost: shippingFee,
+      discountTotal: finalDiscountTotal,
+      charityAmount,
+      totalAmount: serverTotalAmount,
+      paymentMethod,
+      deliveryAddress: formattedAddress,
+      deliveryNotes,
+      invoiceNumber: invoice?.invoiceNumber || null,
+      invoiceUrl: invoice?.invoiceUrl || null,
+    }).catch((emailErr) => {
+      console.warn("Guest order confirmation email warning:", emailErr);
     });
 
+    // 20. UK GDPR marketing opt-in (GC-07: ONLY subscribe when explicitly ticked) --antigravity
+    if (marketingOptIn === true) {
+      try {
+        const subscriberExists = await prisma.subscriber.findUnique({
+          where: { email },
+        });
 
-    // 3.5 SUBSCRIBE: create only if not exists, otherwise update (no email on update)
-    const subEmail = address.email;
-    const subscriberExists = await prisma.subscriber.findUnique({
-      where: { email: subEmail },
-    });
+        if (!subscriberExists) {
+          const newSubscriber = await prisma.subscriber.create({
+            data: {
+              email,
+              name: guestName,
+              phone,
+              isActive: true,
+            },
+          });
 
-    if (!subscriberExists) {
-      // create and send email
-      const newSubscriber = await prisma.subscriber.create({
-        data: {
-          email: subEmail,
-          name: `${address.firstName} ${address.lastName || ""}`.trim(),
-          phone: address.phone || "",
-          isActive: true,
-        },
-      });
-
-      // send confirmation email only when newly created
-      await sendSubscribeConfirmationEmail({
-        to: newSubscriber.email,
-        name: newSubscriber.name || undefined,
-      });
-    } else {
-      // update existing subscriber (no email)
-      await prisma.subscriber.update({
-        where: { email: subEmail },
-        data: {
-          name: `${address.firstName} ${address.lastName || ""}`.trim(),
-          phone: address.phone || "",
-          isActive: true,
-        },
-      });
+          void sendSubscribeConfirmationEmail({
+            to: newSubscriber.email,
+            name: newSubscriber.name || undefined,
+          }).catch((subEmailErr) => {
+            console.warn("Subscriber confirmation email warning:", subEmailErr);
+          });
+        } else {
+          await prisma.subscriber.update({
+            where: { email },
+            data: {
+              name: guestName,
+              phone,
+              isActive: true,
+            },
+          });
+        }
+      } catch (subErr) {
+        console.warn("Marketing opt-in subscriber warning:", subErr);
+      }
     }
 
-    //  Forward external-store items — ONLY for non-Stripe, SERVER-VERIFIED paid
-    //  orders. Stripe orders are pushed solely by the verified webhook; the cron
-    //  (/api/cron/push-pending-external) is the durable backstop.
-    const _pm = (payment.paymentMethod || "").toLowerCase();
-    if (verifiedStatus === "paid" && _pm !== "stripe") {
+    // 21. Forward external-store items for non-Stripe, server-verified paid orders
+    if (verifiedStatus === "paid" && paymentMethod !== "stripe") {
       void pushExternalItemsForOrder(newOrder.id).catch((e) =>
         console.error("External store push failed (cron will retry):", (e as Error).message)
       );
     }
 
-    if (user?.id) {
-      try {
-        await connectToDatabase();
-        const db = mongoose.connection.db;
-        if (db) {
-          await db.collection("carts").deleteMany({
-            userId: { $in: [Number(user.id), String(user.id)] },
-          });
-        }
-      } catch (e) {
-        console.error("Cart clear error in guest checkout:", e);
-      }
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: "Guest order placed successfully",
-      data: { user, order: newOrder, orderEmail: emailResult },
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: "Order received successfully",
+        data: formatOrderResponsePayload(newOrder, invoice?.invoiceUrl || null),
+      },
+      { status: 201 }
+    );
   } catch (err: any) {
     console.error("Guest Checkout Error:", err);
     return NextResponse.json(
       { success: false, message: "Failed to process guest checkout." },
       { status: 500 }
     );
-  }
-}
-
-/**
- *  Helper: Send guest order confirmation email
- */
-
-export async function sendGuestOrderEmail(
-  to: string,
-  details: {
-    name: string;
-    orderId: number;
-    total: number;
-    address: string;
-    generatedPassword?: string | null;
-    invoiceNumber?: string | null;
-    invoiceUrl?: string | null;
-    charityAmount?: number;
-  }
-) {
-  try {
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-    });
-
-    const domain = process.env.DOMAIN;
-    const logoUrl =
-      "https://drive.google.com/uc?export=view&id=12-EA3sW2FQVQU77-roeITSncjskWChiT";
-
-    const html = `
-    <div style="font-family:'Helvetica Neue',Arial,sans-serif;background-color:#f7f7f7;padding:50px 0;color:#111827;">
-      <table align="center" cellpadding="0" cellspacing="0" width="640"
-        style="background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
-        
-        <!-- Header -->
-        <tr>
-          <td style="background-color:#ffffff;text-align:center;padding:30px 0;border-bottom:4px solid #009639;">
-            <img 
-              src="${logoUrl}" 
-              alt="Gazaarabia" 
-              width="200" 
-              style="display:block;margin:0 auto;max-width:220px;"
-            />
-          </td>
-        </tr>
-
-        <!-- Body -->
-        <tr>
-          <td style="padding:45px 50px;">
-            <h2 style="margin:0 0 25px;font-size:22px;font-weight:600;color:#111827;">
-              Thank You for Your Order!
-            </h2>
-            <p style="font-size:15px;line-height:1.7;margin:0 0 25px;color:#374151;">
-              Hi <strong>${details.name || "there"}</strong>,  
-              your order <strong>#${details.orderId}</strong> has been placed successfully.
-            </p>
-
-            <table cellpadding="10" cellspacing="0" width="100%" 
-              style="margin:15px 0 30px;border-collapse:collapse;font-size:15px;color:#111827;border:1px solid #EAEAEA;border-radius:8px;">
-              <tr style="background-color:#f9fafb;">
-                <td style="width:35%;font-weight:600;color:#374151;">Order ID:</td>
-                <td>#${details.orderId}</td>
-              </tr>
-              <tr>
-                <td style="background-color:#ffffff;font-weight:600;color:#374151;">Customer Name:</td>
-                <td>${details.name}</td>
-              </tr>
-              <tr style="background-color:#f9fafb;">
-                <td style="font-weight:600;color:#374151;">Total Amount:</td>
-                <td style="color:#E82C3F;font-weight:600;">£${details.total.toFixed(2)}</td>
-              </tr>
-              ${details.charityAmount && details.charityAmount > 0 ? `
-                <tr>
-                  <td style="background-color:#ffffff;font-weight:600;color:#374151;">Charity Donation:</td>
-                  <td style="color:#009639;font-weight:600;">£${details.charityAmount.toFixed(2)}</td>
-                </tr>` : ""}
-
-              <tr>
-                <td style="background-color:#ffffff;font-weight:600;color:#374151;">Delivery Address:</td>
-                <td style="line-height:1.7;">${details.address}</td>
-              </tr>
-            </table>
-
-            ${details.generatedPassword
-        ? `
-              <div style="background:#f9fafb;border-radius:10px;padding:20px 25px;margin-top:30px;">
-                <h3 style="margin:0 0 12px;font-size:18px;color:#111827;">Your Account Has Been Created</h3>
-                <p style="font-size:15px;line-height:1.8;margin:0 0 16px;color:#374151;">
-                  We’ve created a customer account for you so you can track your order and manage future purchases.
-                </p>
-                <table cellpadding="6" cellspacing="0" width="100%" 
-                  style="font-size:14px;color:#111827;">
-                  <tr>
-                    <td style="width:40%;font-weight:600;">Email:</td>
-                    <td>${to}</td>
-                  </tr>
-                  <tr>
-                    <td style="font-weight:600;">Temporary Password:</td>
-                    <td style="color:#E82C3F;font-weight:600;">${details.generatedPassword}</td>
-                  </tr>
-                </table>
-
-                <div style="text-align:center;margin-top:25px;">
-                  <a href="${domain}/account/login" 
-                    style="display:inline-block;padding:12px 24px;background:#E82C3F;color:#ffffff;text-decoration:none;
-                    border-radius:8px;font-weight:500;letter-spacing:0.3px;box-shadow:0 2px 6px rgba(0,0,0,0.15);">
-                    Login to Your Account
-                  </a>
-                </div>
-              </div>
-              `
-        : ""
-      }
-
-            <div style="text-align:center;margin:40px 0 20px;">
-              <a href="${domain}/orders/${details.orderId}"
-                style="display:inline-block;padding:12px 24px;background:#E82C3F;color:#ffffff;
-                text-decoration:none;border-radius:8px;font-weight:500;letter-spacing:0.3px;
-                box-shadow:0 2px 6px rgba(0,0,0,0.15);margin-right:18px;">
-                View Your Order
-              </a>
-              ${details?.invoiceUrl
-        ? `
-                  <a href="${domain}/${details?.invoiceUrl}" target="_blank"
-                    style="display:inline-block;padding:12px 24px;background:#009639;color:#ffffff;
-                    text-decoration:none;border-radius:8px;font-weight:500;letter-spacing:0.3px;
-                    box-shadow:0 2px 6px rgba(0,0,0,0.15);margin-left:18px;">
-                    Download Invoice
-                  </a>
-                  `
-        : ""
-      }
-            </div>
-
-            <p style="font-size:14px;color:#374151;margin-top:28px;">
-              Thank you for shopping with <strong>Gazaarabia</strong> —  
-              where <em>modesty meets luxury</em>.
-            </p>
-          </td>
-        </tr>
-
-        <!-- Footer -->
-        <tr>
-          <td style="background:#111827;text-align:center;padding:28px 20px;">
-            <p style="color:#ffffff;font-size:13px;margin:0;line-height:1.5;">
-              &copy; ${new Date().getFullYear()} <strong>Gazaarabia</strong>  
-              — Where Modesty Meets Luxury<br>
-              <span style="color:#9ca3af;">Crafted with care and purpose.</span>
-            </p>
-            <div style="height:3px;width:60px;background:#E82C3F;margin:14px auto 0;border-radius:4px;"></div>
-          </td>
-        </tr>
-      </table>
-    </div>
-    `;
-
-    await transporter.sendMail({
-      from: `"Gazaarabia" <${process.env.SMTP_USER}>`,
-      to,
-      subject: `Your Gazaarabia Order Confirmation — #${details.orderId}`,
-      html,
-    });
-
-    return { success: true };
-  } catch (error) {
-    console.error("Email sending failed:", error);
-    return { success: false };
   }
 }

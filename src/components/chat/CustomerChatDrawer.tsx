@@ -412,8 +412,8 @@ export default function CustomerChatDrawer({
                   </div>
                 ) : messages.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center text-center p-6 text-gray-400">
-                    {/* Empty-state Store Icon — changed color from bg-amber-50 to Gazaarabia theme (#f5f3ef + #0a0808) --antigravity */}
-                    <div className="w-12 h-12 rounded-full bg-[#f5f3ef] text-[#0a0808] border border-stone-200 flex items-center justify-center mb-2">
+                    {/* Empty-state Store Icon — changed color to match Gazaarabia neutral theme (var(--surface-muted) #F3F4F6 + #0a0808) --antigravity */}
+                    <div className="w-12 h-12 rounded-full bg-[var(--surface-muted)] text-[#0a0808] border border-gray-200 flex items-center justify-center mb-2">
                       <Store size={22} />
                     </div>
                     <h4 className="font-bold text-xs sm:text-sm text-gray-800 mb-1">

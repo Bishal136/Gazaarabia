@@ -397,7 +397,7 @@ export default function Header({
             </div>
 
             {/* Desktop Nav - Centered */}
-            <nav className={`hidden lg:flex absolute left-1/2 -translate-x-1/2 items-center h-full gap-8 text-[13px] font-bold tracking-widest uppercase ${textColorClass}`}>
+            <nav className={`hidden lg:flex absolute left-1/2 -translate-x-1/2 items-center h-full gap-6 xl:gap-8 text-[13px] font-bold tracking-widest uppercase ${textColorClass}`}>
               {menus.map((item) => (
                 <div
                   key={item.id}
@@ -412,7 +412,15 @@ export default function Header({
                   </Link>
                 </div>
               ))}
-              <Link href="/become-partner" className="hover:text-[var(--brand-primary)] transition-colors">Ambassador</Link>
+              <Link href="/become-partner" className="whitespace-nowrap hover:text-[var(--brand-primary)] transition-colors">Ambassador</Link>
+              {/* Public Guest Order Tracking link --antigravity */}
+              <Link
+                href="/track-order"
+                onClick={closeAllMenus}
+                className={`whitespace-nowrap hover:text-[var(--brand-primary)] transition-colors relative py-2 after:absolute after:bottom-0 after:left-0 after:w-0 after:h-0.5 after:bg-[var(--brand-primary)] after:transition-all hover:after:w-full ${pathname === "/track-order" ? "text-[var(--brand-primary)] after:w-full" : ""}`}
+              >
+                Track Order
+              </Link>
             </nav>
 
             {/* Right: Search, Account, Wishlist, Cart */}
@@ -439,7 +447,7 @@ export default function Header({
 
           {/* MODERN MEGA MENU: Frosted Glass & Dynamic Authentic Preview (Zara / Net-A-Porter Style) */}
           <div
-            className={`absolute top-full left-0 w-full bg-[#fbfaf8]/90 backdrop-blur-2xl border-b border-white/60 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.07),0_10px_20px_-5px_rgba(0,0,0,0.04)] transition-all duration-200 ease-out z-50 will-change-transform ${
+            className={`absolute top-full left-0 w-full bg-white/95 backdrop-blur-2xl border-b border-gray-200/70 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.07),0_10px_20px_-5px_rgba(0,0,0,0.04)] transition-all duration-200 ease-out z-50 will-change-transform ${
               activeMenu && (displayedCategories.length > 0 || (activeMenu.dropdown?.banners && activeMenu.dropdown.banners.length > 0) || activeMenu.type === "blog" || (activeMenu.dropdown?.submenus && activeMenu.dropdown.submenus.length > 0))
                 ? "opacity-100 translate-y-0 pointer-events-auto"
                 : "opacity-0 -translate-y-2 pointer-events-none"

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, memo } from "react";
 import Link from "next/link";
-import { X, ArrowLeft, ChevronRight, User, Heart, ShoppingBag, Settings } from "lucide-react";
+import { X, ArrowLeft, ChevronRight, User, Heart, ShoppingBag, Settings, Package } from "lucide-react"; // Added Package icon for Track Your Order --antigravity
 import { FaInstagram, FaFacebookF, FaTiktok, FaYoutube } from "react-icons/fa";
 
 // ============================================================================
@@ -180,6 +180,8 @@ export default function MobileMenuDrawer({
                 <div className="mt-8 pt-8 border-t border-gray-50">
                   <div className="px-8 py-3 text-[10px] font-black text-gray-400 uppercase tracking-[0.3em] mb-2">Member Space</div>
                   <MenuListItem label="My Profile" icon={<User size={20} />} href="/account/details" onClick={onClose} hasArrow={false} />
+                  {/* Public Guest Order Tracking link --antigravity */}
+                  <MenuListItem label="Track Your Order" icon={<Package size={20} />} href="/track-order" onClick={onClose} hasArrow={false} />
                   <MenuListItem label="Wishlist" icon={<Heart size={20} />} href="/wishlist" onClick={onClose} hasArrow={false} />
                   <MenuListItem label="Shopping Bag" icon={<ShoppingBag size={20} />} href="/cart" onClick={onClose} hasArrow={false} />
                   <MenuListItem label="Ambassador" icon={<Settings size={20} />} href="/become-partner" onClick={onClose} hasArrow={false} />

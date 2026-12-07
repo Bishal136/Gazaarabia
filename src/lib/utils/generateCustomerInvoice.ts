@@ -81,10 +81,23 @@ export async function generateCustomerInvoice(orderId: number) {
     /* Move down below line */
     doc.y += 15;
 
+    // Safe guest & registered customer fields for invoice generation --antigravity
+    const createdDateStr = order.createdAt
+        ? new Date(order.createdAt).toISOString().split("T")[0]
+        : new Date().toISOString().split("T")[0];
+    const displayOrderNumber = order.orderNumber || `#${order.id}`;
+    const billToName =
+        [order.firstName, order.lastName].filter(Boolean).join(" ").trim() ||
+        order.guestName ||
+        order.user?.name ||
+        "Customer";
+    const billToEmail = order.guestEmail || order.user?.email || order.email || "";
+    const billToPhone = order.phone || order.guestPhone || "";
+
     /* Receipt Title + Info */
     doc.font("Bold").fontSize(12).text("Payment Receipt", 40);
     doc.font("Regular").fontSize(10).text(`Receipt Number: ${invoiceNumber}`, 40);
-    doc.text(`Receipt Date: ${order.createdAt.toISOString().split("T")[0]}`, 40);
+    doc.text(`Receipt Date: ${createdDateStr}`, 40);
 
 
     /* ================= SOLD BY + BILL TO SIDE BY SIDE ================= */
@@ -115,28 +128,56 @@ export async function generateCustomerInvoice(orderId: number) {
         align: "right"
     });
 
-    doc.font("Regular").fontSize(10).text(`${order.firstName} ${order.lastName}`, rightColumnX, undefined, {
+    doc.font("Regular").fontSize(10).text(billToName, rightColumnX, undefined, {
         width: rightColumnWidth,
         align: "right"
     });
 
-    doc.text(order.address1, rightColumnX, undefined, {
-        width: rightColumnWidth,
-        align: "right"
-    });
+    if (order.company) {
+        doc.text(order.company, rightColumnX, undefined, {
+            width: rightColumnWidth,
+            align: "right"
+        });
+    }
 
-    doc.text(order.city, rightColumnX, undefined, {
-        width: rightColumnWidth,
-        align: "right"
-    });
+    if (order.address1) {
+        doc.text(order.address1, rightColumnX, undefined, {
+            width: rightColumnWidth,
+            align: "right"
+        });
+    }
 
-    doc.text(`${order.country} - ${order.postalCode}`, rightColumnX, undefined, {
-        width: rightColumnWidth,
-        align: "right"
-    });
+    if (order.address2) {
+        doc.text(order.address2, rightColumnX, undefined, {
+            width: rightColumnWidth,
+            align: "right"
+        });
+    }
 
-    if (order.phone) {
-        doc.text(order.phone, rightColumnX, undefined, {
+    if (order.city) {
+        doc.text(order.city, rightColumnX, undefined, {
+            width: rightColumnWidth,
+            align: "right"
+        });
+    }
+
+    const countryPostal = [order.country, order.postalCode].filter(Boolean).join(" - ");
+    if (countryPostal) {
+        doc.text(countryPostal, rightColumnX, undefined, {
+            width: rightColumnWidth,
+            align: "right"
+        });
+    }
+
+    if (billToPhone) {
+        doc.text(billToPhone, rightColumnX, undefined, {
+            width: rightColumnWidth,
+            align: "right"
+        });
+    }
+
+    if (billToEmail) {
+        doc.text(billToEmail, rightColumnX, undefined, {
             width: rightColumnWidth,
             align: "right"
         });
@@ -147,9 +188,12 @@ export async function generateCustomerInvoice(orderId: number) {
 
     doc.moveDown(1.6);
     doc.font("Regular").fontSize(10);
-    doc.text(`Order No: ORD-${order.id}`, leftX);
-    doc.text(`Order Date: ${order.createdAt.toISOString().split("T")[0]}`, leftX);
-    doc.text(`Invoice Date: ${order.createdAt.toISOString().split("T")[0]}`, leftX);
+    doc.text(`Order No: ${displayOrderNumber}`, leftX);
+    doc.text(`Order Date: ${createdDateStr}`, leftX);
+    doc.text(`Invoice Date: ${createdDateStr}`, leftX);
+    if (order.deliveryNotes) {
+        doc.text(`Delivery Notes: ${order.deliveryNotes}`, leftX, undefined, { width: 520 });
+    }
 
     doc.moveDown(1);
 
@@ -173,24 +217,19 @@ export async function generateCustomerInvoice(orderId: number) {
     let y = headerY + 24;
     doc.font("Regular").fontSize(10);
 
-    order.orderItems.forEach((item: any) => {
+    (order.orderItems || []).forEach((item: any) => {
         const color = item.variant?.color?.name || "-";
         const size = item.variant?.size?.name || "-";
-        // const discount = item.discount || item.product?.discount || 0;
-        // const netAmount = item.price;
-        // const discountedAmount = discount ? netAmount - (netAmount * discount / 100) : netAmount;
-        // const total = discountedAmount * item.quantity;
-
-
-        const netAmount = item.price;
-        const total = netAmount * item.quantity;
+        const netAmount = Number(item.price || 0);
+        const qty = Number(item.quantity || 1);
+        const total = netAmount * qty;
 
 
         doc.text(item.product?.title ?? "Product", 40, y, { width: 120 });
         doc.text(color, 170, y, { width: 60 });
         doc.text(size, 240, y, { width: 60 });
         doc.text(`£${netAmount.toFixed(2)}`, 300, y, { width: 80, align: "right" });
-        doc.text(String(item.quantity), 390, y, { width: 40, align: "right" });
+        doc.text(String(qty), 390, y, { width: 40, align: "right" });
 
         doc.text(`£${total.toFixed(2)}`, 510, y, { width: 50, align: "right" });
 
@@ -203,14 +242,21 @@ export async function generateCustomerInvoice(orderId: number) {
     doc.moveTo(40, doc.y).lineTo(560, doc.y).stroke();
     doc.moveDown(0.8);
 
-
-
+    // Shipping Cost (show when applicable) --antigravity
+    if (Number(order.shippingCost) > 0) {
+        doc.moveDown(0.6);
+        doc.font("Regular").fontSize(10).text(
+            `Shipping: £${Number(order.shippingCost).toFixed(2)}`,
+            400,
+            doc.y,
+            { width: 160, align: "right" }
+        );
+    }
 
     // Discount amount (show only if discount > 0)
-    // if (order.couponDiscount && order.couponDiscount > 0) {
-    if (order.discountTotal && order.discountTotal > 0) {
+    if (Number(order.discountTotal) > 0) {
         doc.moveDown(1);
-        const discountText = `Discount Amount: - £${order.discountTotal.toFixed(2)}`;
+        const discountText = `Discount Amount: - £${Number(order.discountTotal).toFixed(2)}`;
 
         doc.font("Regular").fontSize(10).text(discountText, 400, doc.y, {
             width: 160,
@@ -222,7 +268,7 @@ export async function generateCustomerInvoice(orderId: number) {
     if (Number(order?.charityAmount) > 0) {
         doc.moveDown(1);
         doc.font("Regular").fontSize(10).text(
-            `Charity Donation: £${order.charityAmount.toFixed(2)}`,
+            `Charity Donation: £${Number(order.charityAmount).toFixed(2)}`,
             400,
             doc.y,
             { width: 160, align: "right" }
@@ -232,7 +278,7 @@ export async function generateCustomerInvoice(orderId: number) {
 
     // Total Amount (Right aligned)
     doc.moveDown(1);
-    const amountText = `Total Amount:  £${order.totalAmount.toFixed(2)}`;
+    const amountText = `Total Amount:  £${Number(order.totalAmount || 0).toFixed(2)}`;
 
     // Position the text starting near the right side (no wrapping)
     doc.font("Bold").fontSize(11).text(amountText, 400, doc.y, {
@@ -244,7 +290,7 @@ export async function generateCustomerInvoice(orderId: number) {
 
     // Payment Method
     doc.font("Bold").fontSize(10).text("Payment Method:", 40);
-    doc.font("Regular").fontSize(10).text(order.paymentMethod, 40);
+    doc.font("Regular").fontSize(10).text((order.paymentMethod || "N/A").toUpperCase(), 40);
     doc.moveDown(2);
 
     /* ================= DECLARATION (CENTERED) ================= */

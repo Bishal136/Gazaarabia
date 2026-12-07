@@ -32,22 +32,38 @@ interface OrderItem {
 }
 
 interface User {
-  id: number;
+  id: number | null;
   name: string;
   email: string;
 }
 
 interface Order {
   id: number;
+  orderNumber?: string | null; // Public guest order ID (GA-XXXX-XXXX) --antigravity
+  isGuestOrder?: boolean;
+  guestEmail?: string | null;
+  guestName?: string | null;
+  guestPhone?: string | null;
+  deliveryNotes?: string | null;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  customer?: {
+    name: string;
+    email: string;
+    phone?: string | null;
+    isGuest?: boolean;
+  };
   transactionId: string | null;
   paymentMethod: string;
-  itemsTotal: number,
-  charityAmount: number,
-  discountTotal: number,
+  itemsTotal?: number;
+  subtotal?: number;
+  shippingCost?: number;
+  charityAmount?: number;
+  discountTotal?: number;
   totalAmount: number;
   status: string;
   createdAt: string;
-  user: User;
+  user: User | null;
   firstName: string;
   lastName: string | null;
   company?: string | null;
@@ -116,9 +132,20 @@ export default function OrdersPage() {
   const paginatedOrders = filteredOrders.slice(startIndex, startIndex + pageSize);
 
   const getStatusClass = (status: string) => {
-    switch (status.toLowerCase()) {
+    switch ((status || "").toLowerCase()) {
       case "completed":
+      case "delivered":
         return "bg-green-100 text-green-700";
+      case "paid":
+      case "processing":
+      case "confirmed":
+        return "bg-indigo-100 text-indigo-700";
+      case "shipped":
+      case "dispatched":
+        return "bg-blue-100 text-blue-700";
+      case "cancelled":
+      case "refunded":
+        return "bg-red-100 text-red-700";
       case "pending":
         return "bg-yellow-100 text-yellow-700";
       default:
@@ -126,8 +153,8 @@ export default function OrdersPage() {
     }
   };
 
-  const formatGBP = (amount: number) =>
-    new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(amount);
+  const formatGBP = (amount?: number | null) =>
+    new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(Number(amount || 0));
 
   if (status === "loading" || initialLoading) return <Loader />;
   if (status === "unauthenticated") {
@@ -148,7 +175,7 @@ export default function OrdersPage() {
           <Search size={18} className="absolute left-4 top-2.5 text-gray-400" />
           <input
             type="text"
-            placeholder="Search by order number, name, or status..."
+            placeholder="Search by Order ID (GA-...), name, email, or status..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full border border-gray-300 rounded-full pl-11 pr-4 py-2 text-sm 
@@ -183,16 +210,40 @@ export default function OrdersPage() {
             </thead>
             <tbody>
               {paginatedOrders.length > 0 ? (
-                paginatedOrders.map((order, idx) => (
-                  <tr key={idx} className="border-b last:border-0 hover:bg-gray-50 transition">
-                    <td className="py-3 px-5 font-medium">{order.id}</td>
+                paginatedOrders.map((order, idx) => {
+                  // Display guest orderNumber & restrained Guest badge --antigravity
+                  const buyerName =
+                    order.user?.name ||
+                    order.customer?.name ||
+                    order.guestName ||
+                    [order.firstName, order.lastName].filter(Boolean).join(" ").trim() ||
+                    "N/A";
+                  return (
+                  <tr key={order.id ?? idx} className="border-b last:border-0 hover:bg-gray-50 transition">
+                    <td className="py-3 px-5 font-medium">
+                      {order.orderNumber ? (
+                        <div>
+                          <div className="font-mono text-xs font-semibold text-gray-900">{order.orderNumber}</div>
+                          <div className="text-[11px] text-gray-400">#{order.id}</div>
+                        </div>
+                      ) : (
+                        <span>#{order.id}</span>
+                      )}
+                    </td>
                     <td className="py-3 px-5">{order.transactionId ?? "N/A"}</td>
                     <td className="py-3 px-5 text-gray-600">
-                      {order.user?.name ?? ([order.firstName, order.lastName].filter(Boolean).join(" ").trim() || "N/A")}
+                      <div className="flex items-center gap-2">
+                        <span>{buyerName}</span>
+                        {order.isGuestOrder && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium uppercase tracking-wide bg-stone-100 text-stone-700 border border-stone-200">
+                            Guest
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td className="py-3 px-5 font-medium text-gray-900">{formatGBP(order.itemsTotal)}</td>
-                    <td className="py-3 px-5 font-medium text-gray-900">{formatGBP(order.charityAmount)}</td>
-                    <td className="py-3 px-5 font-medium text-gray-900">{formatGBP(order.discountTotal)}</td>
+                    <td className="py-3 px-5 font-medium text-gray-900">{formatGBP(order.itemsTotal ?? order.subtotal ?? 0)}</td>
+                    <td className="py-3 px-5 font-medium text-gray-900">{formatGBP(order.charityAmount ?? 0)}</td>
+                    <td className="py-3 px-5 font-medium text-gray-900">{formatGBP(order.discountTotal ?? 0)}</td>
                     <td className="py-3 px-5 font-medium text-gray-900">{formatGBP(order.totalAmount)}</td>
                     <td className="py-3 px-5 text-gray-600">{order.paymentMethod ?? "N/A"}</td>
                     <td className="py-3 px-5">
@@ -216,10 +267,11 @@ export default function OrdersPage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-gray-500">
+                  <td colSpan={11} className="py-12 text-center text-gray-500">
                     No orders found
                   </td>
                 </tr>
@@ -267,8 +319,18 @@ function OrderModal({ order, onClose, onViewReview, formatGBP, getStatusClass }:
         {/* Header */}
         <div className="flex justify-between items-start px-6 py-5 border-b sticky top-0 bg-white z-10">
           <div>
-            <h2 className="text-2xl font-semibold text-gray-900">Order #{order.id}</h2>
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-2xl font-semibold text-gray-900">
+                Order {order.orderNumber || `#${order.id}`}
+              </h2>
+              {order.isGuestOrder && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium uppercase tracking-wide bg-stone-100 text-stone-700 border border-stone-200">
+                  Guest
+                </span>
+              )}
+            </div>
             <p className="text-sm text-gray-500 mt-1">
+              {order.orderNumber ? `Internal #${order.id} · ` : ""}
               Placed on {new Date(order.createdAt).toLocaleString("en-GB")}
             </p>
           </div>
@@ -292,9 +354,15 @@ function OrderModal({ order, onClose, onViewReview, formatGBP, getStatusClass }:
           <section>
             <h3 className="text-sm font-semibold text-gray-700 mb-3">Payment Details</h3>
             <div className="border p-3 rounded-lg bg-white/60 text-sm text-gray-700 space-y-2">
-              <p>Method: {order.paymentMethod.toUpperCase()}</p>
+              <p>Method: {(order.paymentMethod || "N/A").toUpperCase()}</p>
               <p>Transaction ID: {order.transactionId ?? "N/A"}</p>
-              <p>Email: {order.user.email}</p>
+              {/* Safe guest email fallback --antigravity */}
+              <p>Email: {order.guestEmail || order.user?.email || order.customer?.email || "N/A"}</p>
+              {(order.carrier || order.trackingNumber) && (
+                <p>
+                  Shipment: {[order.carrier, order.trackingNumber].filter(Boolean).join(" — ")}
+                </p>
+              )}
             </div>
           </section>
 
@@ -438,7 +506,7 @@ function OrderModal({ order, onClose, onViewReview, formatGBP, getStatusClass }:
               <p className="flex justify-between text-base font-semibold">
                 <span>Items Total:</span>
                 <span className="text-[var(--brand-primary)]">
-                  {formatGBP(order.itemsTotal)}
+                  {formatGBP(order.itemsTotal ?? order.subtotal ?? 0)}
                 </span>
               </p>
             </div>
@@ -470,10 +538,15 @@ function OrderModal({ order, onClose, onViewReview, formatGBP, getStatusClass }:
                 {order.city}, {order.country}
               </p>
               <p>{order.postalCode}</p>
-              {order.phone && (
+              {(order.phone || order.guestPhone) && (
                 <p className="flex items-center gap-2">
                   <Phone size={16} className="text-gray-500" />
-                  {order.phone}
+                  {order.phone || order.guestPhone}
+                </p>
+              )}
+              {order.deliveryNotes && (
+                <p className="pt-2 mt-2 border-t border-gray-200 text-xs text-gray-600">
+                  <span className="font-medium text-gray-800">Delivery Notes:</span> {order.deliveryNotes}
                 </p>
               )}
 

@@ -3,8 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import { checkAuth } from "@/lib/authToken";
 import { connectToDatabase, mongoose } from "@/lib/mongoose";
 import { ledgerService } from "@/lib/services/ledgerService";
-// @ts-ignore - Import from separate email flows file
-import { sendOrderCancellationEmail } from "@/lib/helpers/emailFlows9-14";
+import { sendOrderLifecycleStatusEmail } from "@/lib/helpers/guestOrderEmails";
 
 const prisma: any = new PrismaClient();
 
@@ -91,13 +90,32 @@ export async function POST(req: NextRequest) {
       include: { user: { select: { id: true, name: true, email: true } } },
     });
 
-    // 4. Send cancellation email
-    await sendOrderCancellationEmail({
-      to: cancelledOrder.user?.email,
-      orderId: cancelledOrder.id,
-      reason: reason || "Cancelled by admin",
-      userId: cancelledOrder.user?.id,
-    });
+    // 4. Safely send cancellation email for both guest (userId: null) and registered orders --antigravity
+    try {
+      const recipientEmail =
+        cancelledOrder.guestEmail || cancelledOrder.user?.email || cancelledOrder.email || null;
+      const recipientName =
+        cancelledOrder.guestName ||
+        [cancelledOrder.firstName, cancelledOrder.lastName].filter(Boolean).join(" ").trim() ||
+        cancelledOrder.user?.name ||
+        "Customer";
+
+      if (recipientEmail) {
+        await sendOrderLifecycleStatusEmail({
+          to: recipientEmail,
+          order: cancelledOrder,
+          customerEmail: recipientEmail,
+          customerName: recipientName,
+          orderNumber: cancelledOrder.orderNumber || null,
+          orderId: cancelledOrder.id,
+          userId: cancelledOrder.userId ?? cancelledOrder.user?.id ?? null,
+          status: "cancelled",
+          note: reason || "Cancelled by admin",
+        });
+      }
+    } catch (emailErr) {
+      console.error("Failed to send order cancellation email:", emailErr);
+    }
 
     return NextResponse.json({
       success: true,

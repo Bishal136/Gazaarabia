@@ -837,8 +837,9 @@ export default function ProductDetails({ initialProduct }: { initialProduct?: an
     }
   };
 
+  // Direct Buy Now / Guest Checkout handler --antigravity
   const handleBuyNow = async () => {
-    if (!checkCanPurchase()) return;
+    if (status === "loading") return;
 
     if (
       hasVariantOptions &&
@@ -849,6 +850,66 @@ export default function ProductDetails({ initialProduct }: { initialProduct?: an
     }
 
     if (!selectedVariant || availableStock <= 0) return;
+
+    // Unauthenticated visitors bypass Add to Bag & CartDrawer and go straight to /checkout?mode=guest --antigravity
+    if (!isUserAuthenticated()) {
+      const pickNonVideoUrl = (candidates: any[]): string | null => {
+        for (const item of candidates) {
+          const url = typeof item === "string" ? item : item?.url;
+          if (url && typeof url === "string" && url.trim() && !isMediaVideo(url)) {
+            return url.trim();
+          }
+        }
+        return null;
+      };
+
+      const expressImage =
+        pickNonVideoUrl([
+          ...(Array.isArray(selectedVariant?.variantImages) ? selectedVariant.variantImages : []),
+          ...(Array.isArray(selectedVariant?.images) ? selectedVariant.images : []),
+          selectedVariant?.imageUrl,
+          ...mediaList.filter((m) => m.type === "image").map((m) => m.url),
+          ...(Array.isArray(product?.productimage) ? product.productimage : []),
+        ]) || "/images/placeholder.png";
+
+      const guestExpressItem = {
+        productId: product.id,
+        variantId: selectedVariant.id,
+        quantity,
+        title: product.title,
+        slug: product.slug || slug,
+        image: expressImage,
+        colorId: selectedColor?.id ?? selectedVariant?.colorId ?? null,
+        sizeId: selectedSize?.id ?? selectedVariant?.sizeId ?? null,
+        colorName:
+          selectedColor?.name ??
+          selectedVariant?.color?.name ??
+          selectedVariant?.colorName ??
+          null,
+        sizeName:
+          selectedSize?.name ??
+          selectedVariant?.size?.name ??
+          selectedVariant?.sizeName ??
+          null,
+        hexCode: selectedColor?.hexCode ?? selectedVariant?.color?.hexCode ?? null,
+        price: displayPrice,
+        availableStock,
+        sellerId: product.sellerId ?? product.seller?.id ?? null,
+      };
+
+      try {
+        sessionStorage.setItem("gaza_guest_express_item", JSON.stringify(guestExpressItem));
+      } catch (storageErr) {
+        console.error("Failed to store guest express item:", storageErr);
+        setErrorMsg("Unable to start guest checkout in this browser session.");
+        return;
+      }
+
+      router.push("/checkout?mode=guest");
+      return;
+    }
+
+    if (!checkCanPurchase()) return;
 
     try {
       setAddingToCart(true);
@@ -1456,15 +1517,17 @@ export default function ProductDetails({ initialProduct }: { initialProduct?: an
                       <span>{addingToCart ? "Adding..." : "Add to Cart"}</span>
                     </button>
 
-                    {/* Filled Primary Buy Now Button */}
+                    {/* Filled Primary Buy Now / Guest Checkout Button --antigravity */}
                     <button
                       type="button"
                       onClick={handleBuyNow}
                       disabled={availableStock <= 0 || addingToCart}
-                      className="flex-1 min-w-[130px] h-12 px-6 rounded-xl bg-[#b08a78] hover:bg-[#9d7765] text-white text-sm font-semibold flex items-center justify-center gap-2 transition disabled:opacity-50 disabled:cursor-not-allowed shadow-sm active:scale-[0.98]"
+                      className="flex-1 min-w-[195px] h-12 px-5 rounded-xl bg-[#b08a78] hover:bg-[#967262] text-white text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap transition disabled:opacity-50 disabled:cursor-not-allowed shadow-sm active:scale-[0.98] cursor-pointer"
                     >
-                      <Zap size={16} className="fill-white" />
-                      <span>Buy Now</span>
+                      <ShoppingBag size={16} />
+                      <span>
+                        {isUserAuthenticated() ? "Buy Now" : "Buy Now / Guest Checkout"}
+                      </span>
                     </button>
 
                     {/* Wishlist Heart Button */}
@@ -1721,7 +1784,14 @@ export default function ProductDetails({ initialProduct }: { initialProduct?: an
                           </span>
                         </div>
                         <span className="text-[11px] text-gray-400">
-                          {review.createdAt ? new Date(review.createdAt).toLocaleDateString() : "Recent"}
+                          {review.createdAt
+                            ? new Date(review.createdAt).toLocaleDateString("en-GB", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                                timeZone: "UTC",
+                              })
+                            : "Recent"}
                         </span>
                       </div>
 
@@ -1786,7 +1856,12 @@ export default function ProductDetails({ initialProduct }: { initialProduct?: an
                           </p>
                           {review.sellerRepliedAt && (
                             <span className="text-[10px] text-gray-400 block pt-0.5">
-                              {new Date(review.sellerRepliedAt).toLocaleDateString()}
+                              {new Date(review.sellerRepliedAt).toLocaleDateString("en-GB", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                                timeZone: "UTC",
+                              })}
                             </span>
                           )}
                         </div>
