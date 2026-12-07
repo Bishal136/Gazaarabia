@@ -39,11 +39,10 @@ export default function ProductContextCard({
 
   return (
     <div
-      className={`relative flex items-center gap-3 p-3 rounded-2xl transition-all ${
-        isPinned
+      className={`relative flex items-center gap-3 p-3 rounded-2xl transition-all ${isPinned
           ? "bg-white/95 border border-red-100 shadow-2xs"
           : "bg-white border border-gray-200/80 shadow-2xs hover:border-[#E82C3F]/40"
-      }`}
+        }`}
     >
       {/* Product Image Thumbnail */}
       <Link
@@ -68,14 +67,7 @@ export default function ProductContextCard({
 
       {/* Product Info */}
       <div className="flex-1 min-w-0">
-        {isPinned && (
-          <div className="flex items-center gap-1.5 mb-1">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-[#E82C3F] text-[10px] font-bold tracking-wide border border-red-200/60">
-              <Tag size={10} className="text-[#E82C3F]" />
-              REFERENCED PRODUCT
-            </span>
-          </div>
-        )}
+        {/* I deleted  REFERENCED PRODUCT option.this feture not need. --bishalbiswas */}
         <Link
           href={product.slug ? `/products/${product.slug}` : "#"}
           target="_blank"

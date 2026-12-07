@@ -20,9 +20,10 @@ export async function POST(req: Request) {
       return rateLimitResponse(rateLimitResult.resetTime);
     }
 
-    const { email, password, role } = await req.json();
+    const body = await req.json().catch(() => ({}));
+    const { email, password, role } = body && typeof body === "object" ? body : {};
 
-    const normalizedEmail = (email || "").trim().toLowerCase();
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
     const normalizedPassword = typeof password === "string" ? password : "";
 
     if (!normalizedEmail || !normalizedPassword) {
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
     const roleName = userRole ? userRole.name : "customer";
 
     // Role-based validation: protect restricted administrative portal
-    const isTargetingAdminPortal = role && role.toLowerCase() === "admin";
+    const isTargetingAdminPortal = typeof role === "string" && role.toLowerCase() === "admin";
     if (
       isTargetingAdminPortal &&
       roleName.toLowerCase() !== "admin" &&

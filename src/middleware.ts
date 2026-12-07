@@ -5,14 +5,17 @@ import { ROUTES } from "./constants/routes";
 export async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
 
+    // Prepare base response with pathname header and optional affiliate referral cookie
+    const response = NextResponse.next();
+    response.headers.set("x-pathname", pathname);
 
     // =========== cookies section start ==========
     const ref = request.nextUrl.searchParams.get("ref");
     if (ref) {
-        const res = NextResponse.next();
-        res.cookies.set("gaza_arabia_affiliate_ref", ref, {
+        response.cookies.set("gaza_arabia_affiliate_ref", ref, {
             maxAge: 60 * 60 * 24 * 30, // 30 days
             path: "/",
+            sameSite: "lax",
         });
     }
     // =========== cookies section end ==========
@@ -53,7 +56,7 @@ export async function middleware(request: NextRequest) {
         // ----- ADMIN FULL ACCESS -----
         if (role === "admin") {
             // admin allowed everywhere under /admin
-            return NextResponse.next();
+            return response;
         }
 
         // ----- CONTENT MANAGER ACCESS ONLY TO BLOGS -----
@@ -61,7 +64,7 @@ export async function middleware(request: NextRequest) {
             const isBlogsRoute = pathname.startsWith("/admin/blogs") || pathname.startsWith("/admin/blog-categories");
 
             if (isBlogsRoute) {
-                return NextResponse.next(); // allowed
+                return response; // allowed
             }
 
             // Not allowed
@@ -78,8 +81,8 @@ export async function middleware(request: NextRequest) {
             return NextResponse.redirect(new URL(ROUTES.AFFILIATE.LOGIN, request.url));
         }
 
-        // Only affiliate has access
-        if (role !== "affiliate") {
+        // Only affiliate / ambassador has access
+        if (role !== "affiliate" && role !== "ambassador") {
             return NextResponse.redirect(new URL("/unauthorized", request.url));
         }
     }
@@ -150,11 +153,7 @@ export async function middleware(request: NextRequest) {
         }
     }
 
-    // Add pathname to request headers
-    const response = NextResponse.next()
-    response.headers.set('x-pathname', pathname)
-
-    return NextResponse.next();
+    return response;
 }
 
 export const config = {

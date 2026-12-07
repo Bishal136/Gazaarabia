@@ -51,7 +51,7 @@ export default function ProfileDrawer({ isOpen, onClose }: Props) {
     { label: "My Reviews", href: "/account/reviews", icon: <Star size={18} /> },
     { label: "Messages", href: "/account/messages", icon: <MessageSquare size={18} /> },
     { label: "Rewards", href: "/account/rewards", icon: <Gift size={18} /> },
-    { label: "My Wishlist", href: "/wishlist", icon: <Heart size={18} /> },
+    { label: "My Wishlist", href: "/account/wishlist", icon: <Heart size={18} /> },
   ];
 
   return (

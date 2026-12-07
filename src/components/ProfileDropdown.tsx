@@ -76,7 +76,7 @@ export default function ProfileDropdown({ onClose }: Props) {
                 My Account
               </Link>
               <Link
-                href="/wishlist"
+                href="/account/wishlist"
                 className="flex items-center gap-2 p-2 rounded-md hover:bg-gray-50 transition"
                 onClick={onClose}
               >

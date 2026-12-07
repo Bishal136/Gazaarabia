@@ -398,9 +398,9 @@ export default function CustomerMessagesPage() {
                         : "hover:bg-gray-50/80"
                     }`}
                   >
-                    {/* Seller Icon */}
+                    {/* Seller Icon — changed color from yellow bg-amber-50/border-amber-200 to Gazaarabia theme (#f5f3ef + #0a0808) --antigravity */}
                     <div className="relative shrink-0">
-                      <div className="w-10 h-10 rounded-2xl bg-amber-50 text-[#b08a78] font-bold text-sm flex items-center justify-center border border-amber-200/60 shadow-2xs">
+                      <div className="w-10 h-10 rounded-2xl bg-[#f5f3ef] text-[#0a0808] font-bold text-sm flex items-center justify-center border border-stone-200 shadow-2xs">
                         <Store size={18} />
                       </div>
                       {conv.unreadCount > 0 && (
@@ -475,7 +475,8 @@ export default function CustomerMessagesPage() {
                     <ChevronLeft size={20} />
                   </button>
 
-                  <div className="w-9 h-9 rounded-2xl bg-amber-50 text-[#b08a78] font-bold text-sm flex items-center justify-center border border-amber-200/60 shadow-2xs shrink-0">
+                  {/* Chat Header Store Icon — changed color from bg-amber-50/border-amber-200 to Gazaarabia theme (#f5f3ef + #0a0808) --antigravity */}
+                  <div className="w-9 h-9 rounded-2xl bg-[#f5f3ef] text-[#0a0808] font-bold text-sm flex items-center justify-center border border-stone-200 shadow-2xs shrink-0">
                     <Store size={17} />
                   </div>
                   <div className="min-w-0">
@@ -569,10 +570,10 @@ export default function CustomerMessagesPage() {
                           </div>
                         )}
 
-                        {/* Store Header above Seller Message */}
+                        {/* Store Header above Seller Message — matched Store icon color to #0a0808 --antigravity */}
                         {!isCustomer && (
                           <div className="flex items-center gap-1.5 mb-1 px-1 text-[11px] font-bold text-gray-600">
-                            <Store size={12} className="text-[#b08a78]" />
+                            <Store size={12} className="text-[#0a0808]" />
                             <span>{activeConversation.seller?.shopName || "Seller"}</span>
                             <span className="text-[9px] bg-emerald-50 text-emerald-700 px-1 py-0.2 rounded border border-emerald-200/60 font-semibold">
                               Official Store

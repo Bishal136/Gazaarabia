@@ -164,7 +164,7 @@ export function convertPrismaWhereToMongo(where: any): any {
   const mongoFilter: Record<string, any> = {};
 
   for (const [key, val] of Object.entries(where)) {
-    if (val === undefined) continue;
+    if (val === undefined || key.startsWith("$")) continue;
 
     if (key === "OR" && Array.isArray(val)) {
       mongoFilter.$or = val.map(convertPrismaWhereToMongo);
@@ -213,15 +213,18 @@ export function convertPrismaWhereToMongo(where: any): any {
           ops.$gte = subVal;
           hasOp = true;
         } else if (subKey === "contains") {
-          ops.$regex = subVal;
+          const escaped = String(subVal ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          ops.$regex = escaped;
           ops.$options = "i";
           hasOp = true;
         } else if (subKey === "startsWith") {
-          ops.$regex = `^${subVal}`;
+          const escaped = String(subVal ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          ops.$regex = `^${escaped}`;
           ops.$options = "i";
           hasOp = true;
         } else if (subKey === "endsWith") {
-          ops.$regex = `${subVal}$`;
+          const escaped = String(subVal ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          ops.$regex = `${escaped}$`;
           ops.$options = "i";
           hasOp = true;
         } else if (subKey === "mode") {
@@ -232,8 +235,14 @@ export function convertPrismaWhereToMongo(where: any): any {
       if (hasOp) {
         mongoFilter[key] = ops;
       } else {
-        // Nested relation or complex filter
-        mongoFilter[key] = val;
+        // Guard against NoSQL operator injection (e.g. untrusted payload { $ne: "" } or { $gt: "" })
+        const hasMongoOperator = Object.keys(val).some((k) => k.startsWith("$"));
+        if (hasMongoOperator) {
+          mongoFilter[key] = "__blocked_nosql_operator__";
+        } else {
+          // Nested relation or complex filter
+          mongoFilter[key] = val;
+        }
       }
     } else if (typeof val === "boolean") {
       // In migrated MongoDB data, MySQL TINYINT booleans may be stored as 1/0 or true/false

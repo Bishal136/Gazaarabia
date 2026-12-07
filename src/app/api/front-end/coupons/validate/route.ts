@@ -10,10 +10,12 @@ const prisma :any = new PrismaClient();
  */
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const { code, orderTotal } = body;
+    const body = await req.json().catch(() => ({}));
+    const rawCode = body?.code;
+    const orderTotal = Number(body?.orderTotal);
+    const code = typeof rawCode === "string" ? rawCode.trim() : "";
 
-    if (!code || !orderTotal) {
+    if (!code || !Number.isFinite(orderTotal) || orderTotal <= 0) {
       return NextResponse.json(
         { message: "Coupon code and order total are required." },
         { status: 400 }
