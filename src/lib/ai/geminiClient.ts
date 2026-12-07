@@ -78,7 +78,13 @@ export async function generateStructuredJson<T>(
   systemInstruction?: string,
   timeoutMs = 15000,
   modelOverride?: string,
-  options?: { maxOutputTokens?: number; thinkingBudget?: number }
+  options?: {
+    maxOutputTokens?: number;
+    thinkingBudget?: number;
+    responseSchema?: Record<string, unknown>;
+    logLabel?: string;
+    onModelUsed?: (model: string) => void;
+  }
 ): Promise<T | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -89,7 +95,8 @@ export async function generateStructuredJson<T>(
   const modelsToTry = [
     primaryModel,
     "gemini-3.8-flash",
-    "gemini-4-hydrogen",
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
   ].filter((v, i, a) => a.indexOf(v) === i);
 
   for (const model of modelsToTry) {
@@ -109,6 +116,7 @@ export async function generateStructuredJson<T>(
         generationConfig: {
           temperature: 0.1,
           responseMimeType: "application/json",
+          ...(options?.responseSchema ? { responseSchema: options.responseSchema } : {}),
           ...(options?.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}),
           ...(options?.thinkingBudget !== undefined
             ? { thinkingConfig: { thinkingBudget: options.thinkingBudget } }
@@ -147,8 +155,22 @@ export async function generateStructuredJson<T>(
       const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) continue;
 
+      const cleanedText = rawText
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+
       try {
-        return JSON.parse(rawText) as T;
+        const parsed = JSON.parse(cleanedText) as T;
+        options?.onModelUsed?.(model);
+        if (options?.logLabel) {
+          const u = json.usageMetadata;
+          console.info(
+            `[Gemini API] ${options.logLabel} loaded model=${model} (in=${u?.promptTokenCount ?? "?"}, out=${u?.candidatesTokenCount ?? "?"}, think=${u?.thoughtsTokenCount ?? 0}, total=${u?.totalTokenCount ?? "?"})`
+          );
+        }
+        return parsed;
       } catch (parseErr) {
         console.warn("[Gemini API] Failed to parse JSON response:", rawText.slice(0, 150));
         continue;

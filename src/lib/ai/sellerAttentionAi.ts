@@ -1,5 +1,9 @@
 // Token-optimized AI Seller Attention analyzer with fingerprint caching, MongoDB persistence & in-flight dedup --antigravity
-import { generateStructuredJson, isGeminiConfigured } from "@/lib/ai/geminiClient";
+import {
+  generateStructuredJson,
+  getGeminiModelName,
+  isGeminiConfigured,
+} from "@/lib/ai/geminiClient";
 
 export type AttentionPriority = "critical" | "high" | "medium" | "low";
 
@@ -80,6 +84,7 @@ export interface SellerAttentionResult {
   summary: string;
   tasks: AiAttentionTask[];
   source: "ai" | "rules";
+  model?: string;
   analyzedAt: string;
   cached?: boolean;
 }
@@ -116,6 +121,7 @@ const VALID_CATEGORIES = new Set<AttentionCategory>(
 // 3. In-flight promise deduplication prevents duplicate parallel Gemini calls per seller
 const ATTENTION_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const MANUAL_REFRESH_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes when store state didn't change
+const FALLBACK_BACKOFF_MS = 60 * 1000; // 60s short in-memory backoff on transient AI error (never persisted to DB)
 const CACHE_COLLECTION = "seller_ai_attention_cache";
 
 interface AttentionCacheEntry {
@@ -482,6 +488,44 @@ interface RawGeminiAttentionPayload {
   }>;
 }
 
+// Strict Gemini JSON schema guarantees valid JSON output on every call (prevents markdown/malformed replies)
+const ATTENTION_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: "OBJECT",
+  required: ["summary", "tasks"],
+  properties: {
+    summary: { type: "STRING" },
+    tasks: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        required: ["id", "task", "reason", "action", "href", "priority", "category"],
+        properties: {
+          id: { type: "STRING" },
+          task: { type: "STRING" },
+          reason: { type: "STRING" },
+          action: { type: "STRING" },
+          href: { type: "STRING" },
+          priority: { type: "STRING", enum: ["critical", "high", "medium", "low"] },
+          category: {
+            type: "STRING",
+            enum: [
+              "orders",
+              "returns",
+              "inventory",
+              "products",
+              "messages",
+              "reviews",
+              "finance",
+              "integrations",
+              "profile",
+            ],
+          },
+        },
+      },
+    },
+  },
+};
+
 // Compact system prompt (~120 tokens) to minimize per-request token cost --antigravity
 const COMPACT_SYSTEM_INSTRUCTION = `Seller ops advisor. Return JSON only: {"summary":"<=100c","tasks":[{"id":"slug","task":"<=75c","reason":"<=95c","action":"2-3w","href":"route","priority":"critical|high|medium|low","category":"orders|returns|inventory|products|messages|reviews|finance|integrations|profile"}]}.
 Rules: Use ONLY keys given. Max 5 tasks sorted urgent-first (critical: overdue_orders_48h/pending_returns; high: pending/processing orders, unread_msgs, oos_variants, low_rating_unreplied_reviews, zero_products; medium: low_stock, drafts, missing_images, sync_issues; low: unreplied_reviews, missing_logo/banner, store_not_connected, available_gbp, short_descriptions).
@@ -546,6 +590,9 @@ export async function analyzeSellerAttentionWithAi(
   const db = typeof optionsOrForce === "object" ? optionsOrForce.db : undefined;
 
   const fingerprint = buildSnapshotFingerprint(snapshot);
+  const compactSignals = buildCompactSignalPayload(snapshot);
+  const hasActiveSignals = Object.keys(compactSignals).length > 0;
+  const geminiReady = isGeminiConfigured();
   const now = Date.now();
 
   // 1. Check in-memory cache first, then persistent MongoDB cache (survives restarts & PM2 workers)
@@ -558,9 +605,25 @@ export async function analyzeSellerAttentionWithAi(
     }
   }
 
-  if (cachedEntry && cachedEntry.fingerprint === fingerprint && now < cachedEntry.expiresAt) {
-    // Normal loads always reuse cache (0 tokens). Manual Refresh also reuses cache during 15-min cooldown if nothing changed.
+  // Never let a stale "rules" fallback cache block a real Gemini call when Gemini is configured and signals exist
+  const isStaleFallbackCache =
+    Boolean(cachedEntry) &&
+    cachedEntry!.result.source === "rules" &&
+    hasActiveSignals &&
+    geminiReady &&
+    (forceRefresh || now - cachedEntry!.createdAtMs >= FALLBACK_BACKOFF_MS);
+
+  if (
+    cachedEntry &&
+    !isStaleFallbackCache &&
+    cachedEntry.fingerprint === fingerprint &&
+    now < cachedEntry.expiresAt
+  ) {
+    // Normal loads always reuse cache (0 tokens). Manual Refresh also reuses AI cache during 15-min cooldown if nothing changed.
     if (!forceRefresh || now - cachedEntry.createdAtMs < MANUAL_REFRESH_COOLDOWN_MS) {
+      console.info(
+        `[Seller Attention AI] seller=${sellerId} cache=HIT source=${cachedEntry.result.source} model=${cachedEntry.result.model || "n/a"} (0 tokens)`
+      );
       return { ...cachedEntry.result, cached: true };
     }
   }
@@ -572,11 +635,10 @@ export async function analyzeSellerAttentionWithAi(
   }
 
   const runPromise = (async (): Promise<SellerAttentionResult> => {
-    const compactSignals = buildCompactSignalPayload(snapshot);
     const fallback = buildDeterministicAttentionTasks(snapshot);
 
     // 3. Zero-token short-circuit when the store has no actionable signals at all
-    if (Object.keys(compactSignals).length === 0) {
+    if (!hasActiveSignals) {
       const cleanResult: SellerAttentionResult = {
         summary: "Everything across your orders, stock, messages, and store profile looks healthy.",
         tasks: [],
@@ -591,10 +653,11 @@ export async function analyzeSellerAttentionWithAi(
       };
       sellerAttentionCache.set(sellerId, entry);
       await writePersistentCache(db, sellerId, entry);
+      console.info(`[Seller Attention AI] seller=${sellerId} short-circuit=healthy (0 tokens)`);
       return cleanResult;
     }
 
-    if (!isGeminiConfigured()) {
+    if (!geminiReady) {
       const entry: AttentionCacheEntry = {
         fingerprint,
         result: fallback,
@@ -602,30 +665,40 @@ export async function analyzeSellerAttentionWithAi(
         expiresAt: Date.now() + ATTENTION_CACHE_TTL_MS,
       };
       sellerAttentionCache.set(sellerId, entry);
-      await writePersistentCache(db, sellerId, entry);
       return fallback;
     }
 
-    // 4. Compact single-line JSON prompt + thinkingBudget: 0 (saves ~550 hidden thinking tokens/call) + strict output cap
+    // 4. Compact single-line JSON prompt + strict responseSchema + thinkingBudget: 0 (saves ~550 hidden thinking tokens/call)
     const prompt = `Signals:${JSON.stringify(compactSignals)}`;
+    let usedModel = getGeminiModelName();
 
     const aiResponse = await generateStructuredJson<RawGeminiAttentionPayload>(
       prompt,
       COMPACT_SYSTEM_INSTRUCTION,
-      10000,
+      18000,
       undefined,
-      { maxOutputTokens: 700, thinkingBudget: 0 }
+      {
+        maxOutputTokens: 700,
+        thinkingBudget: 0,
+        responseSchema: ATTENTION_RESPONSE_SCHEMA,
+        logLabel: `seller-attention#${sellerId}`,
+        onModelUsed: (m) => {
+          usedModel = m;
+        },
+      }
     );
 
     if (!aiResponse || !Array.isArray(aiResponse.tasks)) {
-      const entry: AttentionCacheEntry = {
+      // Short in-memory backoff only — never poison MongoDB with a 6-hour fallback cache
+      sellerAttentionCache.set(sellerId, {
         fingerprint,
         result: fallback,
         createdAtMs: Date.now(),
-        expiresAt: Date.now() + ATTENTION_CACHE_TTL_MS,
-      };
-      sellerAttentionCache.set(sellerId, entry);
-      await writePersistentCache(db, sellerId, entry);
+        expiresAt: Date.now() + FALLBACK_BACKOFF_MS,
+      });
+      console.warn(
+        `[Seller Attention AI] seller=${sellerId} fallback=rules (model=${usedModel} returned empty/invalid JSON)`
+      );
       return fallback;
     }
 
@@ -669,14 +742,12 @@ export async function analyzeSellerAttentionWithAi(
       (t) => t.priority === "critical" || t.priority === "high"
     );
     if (finalTasks.length === 0 && hasUrgentDeterministic) {
-      const entry: AttentionCacheEntry = {
+      sellerAttentionCache.set(sellerId, {
         fingerprint,
         result: fallback,
         createdAtMs: Date.now(),
-        expiresAt: Date.now() + ATTENTION_CACHE_TTL_MS,
-      };
-      sellerAttentionCache.set(sellerId, entry);
-      await writePersistentCache(db, sellerId, entry);
+        expiresAt: Date.now() + FALLBACK_BACKOFF_MS,
+      });
       return fallback;
     }
 
@@ -684,6 +755,7 @@ export async function analyzeSellerAttentionWithAi(
       summary: clampText(aiResponse.summary, 150) || fallback.summary,
       tasks: finalTasks,
       source: "ai",
+      model: usedModel,
       analyzedAt: new Date().toISOString(),
     };
 
